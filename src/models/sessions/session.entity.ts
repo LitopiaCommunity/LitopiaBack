@@ -7,7 +7,7 @@ import {
   PrimaryColumn,
 } from 'typeorm';
 
-//It maybe will be used when I can store those sessions :/
+/** A login session, stored by connect-typeorm (see src/auth/session). */
 @Entity({ name: 'sessions' })
 export class SessionEntity implements ISession {
   @Index()
@@ -20,6 +20,7 @@ export class SessionEntity implements ISession {
   @Column('text')
   json: string;
 
-  @DeleteDateColumn()
-  deleteAt: Date;
+  // connect-typeorm looks for `destroyedAt`; the column keeps its original name
+  @DeleteDateColumn({ name: 'deleteAt' })
+  destroyedAt: Date;
 }

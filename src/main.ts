@@ -3,9 +3,13 @@ import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Behind Traefik (one hop), which ends TLS: req.secure comes from X-Forwarded-Proto.
+  // Without this the `secure` session cookie is never set in production.
+  app.set('trust proxy', 1);
 
   const config = new DocumentBuilder()
     .setTitle('Litopia API')

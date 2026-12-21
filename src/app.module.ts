@@ -18,6 +18,14 @@ import { BotModule } from './bot/src/bot.module';
 import { BotFunctionModule } from './bot/utils/bot.function.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LitopiaSchedulerModule } from './scheduler/litopia-scheduler.module';
+import { SessionsService } from './models/sessions/sessions.service';
+import { isProduction } from './config/env';
+import { SessionStore } from './auth/session/session-store';
+import {
+  buildSessionOptions,
+  resolveSessionSecret,
+  SESSION_CLEANUP_LIMIT,
+} from './auth/session/session.config';
 
 @Module({
   imports: [
@@ -73,23 +81,25 @@ import { LitopiaSchedulerModule } from './scheduler/litopia-scheduler.module';
   providers: [AppService],
 })
 export class AppModule implements NestModule {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly sessionsService: SessionsService,
+  ) {}
+
   configure(consumer: MiddlewareConsumer) {
+    const production = isProduction(this.configService);
+    const secret = resolveSessionSecret(
+      this.configService.get<string>('SESSION_SECRET'),
+      production,
+    );
+    // Sessions live in Postgres: they survive restarts and deployments
+    const store = new SessionStore({
+      cleanupLimit: SESSION_CLEANUP_LIMIT,
+    }).connect(this.sessionsService.sessionsRepository);
+
     consumer
       .apply(
-        session({
-          //I don't know how to corectly store session...
-          //So for now we will ignore the problem until we must need to corectly store that in productions
-          //store: new TypeormStore().connect(this.sessionsRepository),
-          saveUninitialized: false,
-          secret: 'sup3rs3cr3t',
-          resave: false,
-          cookie: {
-            sameSite: true,
-            httpOnly: false,
-            // 30 days: with 60 s the user was logged out one minute after logging in
-            maxAge: 30 * 24 * 60 * 60 * 1000,
-          },
-        }),
+        session(buildSessionOptions({ secret, production, store })),
         passport.initialize(),
         passport.session(),
       )

@@ -6,7 +6,7 @@ import { ISession } from 'connect-typeorm';
 
 @Injectable()
 export class SessionsService {
-  //Juste provide a repository for store: new TypeormStore().connect()
+  // Only gives the repository to the session store (src/auth/session/session-store.ts)
   constructor(
     @InjectRepository(SessionEntity)
     public sessionsRepository: Repository<ISession>,

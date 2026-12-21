@@ -2,9 +2,12 @@ import { ConfigService } from '@nestjs/config';
 import { isProduction, parseBoolean } from './env';
 
 describe('parseBoolean', () => {
-  it.each(['true', 'TRUE', ' True ', '1', 'yes', 'on'])('reads %p as true', (value) => {
-    expect(parseBoolean(value)).toBe(true);
-  });
+  it.each(['true', 'TRUE', ' True ', '1', 'yes', 'on'])(
+    'reads %p as true',
+    (value) => {
+      expect(parseBoolean(value)).toBe(true);
+    },
+  );
 
   it.each(['false', 'FALSE', '0', 'no', 'off', '', 'nope'])(
     'reads %p as false',
