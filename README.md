@@ -1,73 +1,143 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="200" alt="Nest Logo" /></a>
-</p>
+# LitopiaBack
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API du site [litopia.fr](https://litopia.fr) (NestJS 9) : identité des joueurs, connexion par
+Discord, candidatures et votes, bot Discord, liens avec le serveur Minecraft (AMP).
+Elle est servie sous `/api` ; la documentation Swagger est sur `/api`.
 
-  <p>A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://coveralls.io/github/nestjs/nest?branch=master" target="_blank"><img src="https://coveralls.io/repos/github/nestjs/nest/badge.svg?branch=master#9" alt="Coverage" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Licence : [AGPL-3.0](LICENSE).
 
-## Description
+## Prérequis
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Node.js 22 (`engines` dans `package.json`)
+- PostgreSQL 16
+- une application Discord (OAuth2 + bot) pour la connexion et le bot
 
 ## Installation
 
 ```bash
-$ npm install
+npm ci
+cp .env.exemple .env   # puis remplir les valeurs (voir « Configuration »)
 ```
 
-## Running the app
+## Base de données : migrations
+
+Le schéma n'est **jamais** synchronisé au démarrage : il ne change que par les migrations
+de `src/database/migrations`. Avant le premier lancement, puis après chaque `git pull` :
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm run migration:run       # applique les migrations en attente
+npm run migration:revert    # annule la dernière
 ```
 
-## Test
+Pour changer le schéma : modifier les entités, puis
+`npm run migration:generate` (relire le fichier produit, le renommer) et `npm run migration:run`.
+
+En Docker, `docker-entrypoint.sh` applique les migrations avant de lancer l'API
+(`RUN_DB_MIGRATIONS=false` pour l'éviter).
+
+Une base créée avant les migrations (par `synchronize`, comme sur l'ancien serveur) est acceptée :
+la migration `InitSchema` y est seulement enregistrée comme appliquée.
+
+## Lancer
 
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+npm run start:dev    # développement, rechargement à chaud
+npm run build && npm run start:prod
 ```
 
-## Support
+## Vérifier
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+```bash
+npm run lint         # vérifie (npm run lint:fix corrige)
+npm test             # tests unitaires et d'intégration (Postgres en mémoire, pg-mem)
+npm run build
+```
 
-## Stay in touch
+La CI (`.github/workflows/tests.yml`) lance les trois sur chaque pull request ; l'image Docker
+n'est construite que s'ils passent.
 
-- Author - [Kamil Myśliwiec](https://kamilmysliwiec.com)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+## Configuration
 
-## License
+Toutes les variables sont dans [`.env.exemple`](.env.exemple). Celles qui demandent attention :
 
-Nest is [MIT licensed](LICENSE). 
+| Variable | Obligatoire | Effet |
+| --- | --- | --- |
+| `PRODUCTION` | non | `true` en production. Seuls `true`, `1`, `yes`, `on` comptent comme vrai. |
+| `SESSION_SECRET` | **oui en production** | Signe le cookie de session. Au moins 32 caractères (`openssl rand -base64 48`). Absent ou trop court en production : l'API refuse de démarrer. Le changer déconnecte tout le monde. |
+| `JWT_PRIVATE_KEY` | non | Clé qui signe les jetons pour les autres API (voir plus bas). Absente en production : `/api/auth/token` et `/api/.well-known/jwks.json` répondent 503, le reste fonctionne. Hors production : clé jetable. |
+| `JWT_ISSUER` | non | `iss` des jetons ; `https://litopia.fr` par défaut. |
+
+### Sessions
+
+Les sessions sont gardées dans la table `sessions` de Postgres (elles survivent aux
+redémarrages) et durent 30 jours. Le cookie est `HttpOnly`, `SameSite=Strict` et, en
+production, `Secure`. TLS se termine au proxy (Traefik) : l'API fait confiance à un proxy
+(`trust proxy` = 1) pour savoir que la requête d'origine était en HTTPS ; sans proxy qui envoie
+`X-Forwarded-Proto: https`, aucun cookie n'est posé en production.
+
+## Jetons pour les autres API Litopia
+
+L'archive et le jeu (LitopiaElytra) identifient un joueur sans partager de secret avec ce site.
+
+1. Le navigateur du joueur connecté demande un jeton, avec son cookie de session :
+   `GET /api/auth/token?audience=archive` (ou `elytra`) → `{ "token": "…", "expiresIn": 600 }`.
+   Sans session : 401. Audience inconnue : 400.
+2. Il l'envoie au service : `Authorization: Bearer <token>`.
+3. Le service vérifie la signature avec les clés publiques de
+   `https://litopia.fr/api/.well-known/jwks.json`.
+
+Le jeton est un JWT ES256 valable 10 minutes. En-tête : `alg: ES256`, `kid`. Contenu :
+
+| Champ | Valeur |
+| --- | --- |
+| `iss` | `JWT_ISSUER` (`https://litopia.fr`) |
+| `aud` | `archive` ou `elytra` |
+| `sub` | identifiant Discord du joueur |
+| `name` | pseudo Discord |
+| `role` | rôle Litopia (`ghost`, `candidate`, `litopien`, `litogod`…, voir `UserRole`) |
+| `iat`, `exp` | émission et expiration (secondes) |
+
+### Générer la clé
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout \
+  | openssl pkcs8 -topk8 -nocrypt \
+  | base64 | tr -d '\n'
+```
+
+La sortie (une ligne) va dans `JWT_PRIVATE_KEY`. La garder secrète : qui l'a peut se faire passer
+pour n'importe quel joueur auprès des autres services. Changer de clé change le `kid` : les jetons
+déjà émis (10 minutes au plus) ne sont plus acceptés.
+
+### Vérifier un jeton dans un service
+
+Avec [`jose`](https://github.com/panva/jose) (Node) :
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const jwks = createRemoteJWKSet(
+  new URL('https://litopia.fr/api/.well-known/jwks.json'),
+);
+
+const { payload } = await jwtVerify(token, jwks, {
+  issuer: 'https://litopia.fr',
+  audience: 'archive', // l'audience de CE service, jamais celle d'un autre
+  algorithms: ['ES256'],
+});
+// payload.sub : identifiant Discord ; payload.role : rôle Litopia
+```
+
+Toujours imposer l'algorithme, l'émetteur et l'audience. `createRemoteJWKSet` garde les clés en
+cache et les recharge quand un `kid` inconnu arrive.
+
+## Rôles
+
+`@UseGuards(RolesGuard)` et `@Roles(...)` (`src/auth/guards`) réservent une route à des rôles
+Litopia (`STAFF_ROLES` = LitoGods et fondateurs) : 401 sans session, 403 avec un autre rôle.
+
+## Déploiement
+
+Chaque tag git construit l'image `ghcr.io/litopiacommunity/litopia-back:<tag>` (et `latest` sur
+`main`), après lint, tests et build (`.github/workflows/docker-image.yml`). Elle est déployée par
+le dépôt EpiceaInfra (Ansible, Docker Compose derrière Traefik, port 3000).
