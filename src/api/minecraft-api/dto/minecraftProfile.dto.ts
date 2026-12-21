@@ -1,4 +1,4 @@
-export interface MinecraftProfileDto{
-  id:string,
-  name:string
+export interface MinecraftProfileDto {
+  id: string;
+  name: string;
 }

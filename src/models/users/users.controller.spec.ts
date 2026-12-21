@@ -1,11 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UsersController } from './users.controller';
-import { TypeOrmModule } from "@nestjs/typeorm";
-import { UserEntity } from "./user.entity";
-import { ConfigModule } from "@nestjs/config";
-import { BotFunctionModule } from "../../bot/utils/bot.function.module";
-import { UsersService } from "./users.service";
-import { AppModule } from "../../app.module";
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { UserEntity } from './user.entity';
+import { ConfigModule } from '@nestjs/config';
+import { BotFunctionModule } from '../../bot/utils/bot.function.module';
+import { UsersService } from './users.service';
+import { AppModule } from '../../app.module';
 
 describe('UsersController', () => {
   let controller: UsersController;
@@ -16,7 +16,7 @@ describe('UsersController', () => {
         AppModule,
         TypeOrmModule.forFeature([UserEntity]),
         ConfigModule,
-        BotFunctionModule
+        BotFunctionModule,
       ],
       providers: [UsersService],
       controllers: [UsersController],

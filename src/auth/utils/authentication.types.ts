@@ -1,4 +1,4 @@
-import { UserEntity } from "../../models/users/user.entity";
+import { UserEntity } from '../../models/users/user.entity';
 
 export type UserDetails = {
   username: string;
@@ -16,7 +16,7 @@ export interface AuthenticationTypes {
 }
 
 export interface UserKeyStore {
-  discordID:string
+  discordID: string;
 }
 
 export type Done = (err: Error, user: UserKeyStore | UserEntity) => void;

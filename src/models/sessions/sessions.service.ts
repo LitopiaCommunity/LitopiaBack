@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
-import { SessionEntity } from "./session.entity";
-import { ISession } from "connect-typeorm";
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { SessionEntity } from './session.entity';
+import { ISession } from 'connect-typeorm';
 
 @Injectable()
 export class SessionsService {

@@ -1,24 +1,45 @@
-import { Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { UserEntity, UserRole } from "./user.entity";
-import { DeepPartial, In, Repository, UpdateResult } from "typeorm";
-import { InjectRepository } from "@nestjs/typeorm";
-import { BotUtilityService } from "../../bot/utils/bot-utility.service";
-import { ConfigService } from "@nestjs/config";
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { UserEntity, UserRole } from './user.entity';
+import { DeepPartial, In, Repository, UpdateResult } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
+import { BotUtilityService } from '../../bot/utils/bot-utility.service';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class UsersService {
-  private DISCORD_GUILD_ID = this.configService.get<string>("DISCORD_GUILD_ID");
-  private DISCORD_ROLE_GHOST = this.configService.get<string>("DISCORD_ROLE_GHOST");
-  private DISCORD_ROLE_CANDIDATE = this.configService.get<string>("DISCORD_ROLE_CANDIDATE");
-  private DISCORD_ROLE_PRE_ACCEPTED = this.configService.get<string>("DISCORD_ROLE_PRE_ACCEPTED");
-  private DISCORD_ROLE_PRETOPIEN = this.configService.get<string>("DISCORD_ROLE_PRETOPIEN");
-  private DISCORD_ROLE_LITOPIEN = this.configService.get<string>("DISCORD_ROLE_LITOPIEN");
-  private DISCORD_ROLE_ACTIVE_LITOPIEN = this.configService.get<string>("DISCORD_ROLE_ACTIVE_LITOPIEN");
-  private DISCORD_ROLE_INACTIVE_LITOPIEN = this.configService.get<string>("DISCORD_ROLE_INACTIVE_LITOPIEN");
-  private DISCORD_ROLE_REFUSED = this.configService.get<string>("DISCORD_ROLE_REFUSED");
-  private DISCORD_ROLE_LITOGOD = this.configService.get<string>("DISCORD_ROLE_LITOGOD");
-  private DISCORD_ROLE_UNIQUE_GOD = this.configService.get<string>("DISCORD_ROLE_UNIQUE_GOD");
-  private DISCORD_CANDIDATURE_CHANNEL_ID = this.configService.get<string>("DISCORD_CANDIDATURE_CHANNEL_ID");
+  private DISCORD_GUILD_ID = this.configService.get<string>('DISCORD_GUILD_ID');
+  private DISCORD_ROLE_GHOST =
+    this.configService.get<string>('DISCORD_ROLE_GHOST');
+  private DISCORD_ROLE_CANDIDATE = this.configService.get<string>(
+    'DISCORD_ROLE_CANDIDATE',
+  );
+  private DISCORD_ROLE_PRE_ACCEPTED = this.configService.get<string>(
+    'DISCORD_ROLE_PRE_ACCEPTED',
+  );
+  private DISCORD_ROLE_PRETOPIEN = this.configService.get<string>(
+    'DISCORD_ROLE_PRETOPIEN',
+  );
+  private DISCORD_ROLE_LITOPIEN = this.configService.get<string>(
+    'DISCORD_ROLE_LITOPIEN',
+  );
+  private DISCORD_ROLE_ACTIVE_LITOPIEN = this.configService.get<string>(
+    'DISCORD_ROLE_ACTIVE_LITOPIEN',
+  );
+  private DISCORD_ROLE_INACTIVE_LITOPIEN = this.configService.get<string>(
+    'DISCORD_ROLE_INACTIVE_LITOPIEN',
+  );
+  private DISCORD_ROLE_REFUSED = this.configService.get<string>(
+    'DISCORD_ROLE_REFUSED',
+  );
+  private DISCORD_ROLE_LITOGOD = this.configService.get<string>(
+    'DISCORD_ROLE_LITOGOD',
+  );
+  private DISCORD_ROLE_UNIQUE_GOD = this.configService.get<string>(
+    'DISCORD_ROLE_UNIQUE_GOD',
+  );
+  private DISCORD_CANDIDATURE_CHANNEL_ID = this.configService.get<string>(
+    'DISCORD_CANDIDATURE_CHANNEL_ID',
+  );
 
   private readonly logger = new Logger(UsersService.name);
 
@@ -26,9 +47,8 @@ export class UsersService {
     @InjectRepository(UserEntity)
     private usersRepository: Repository<UserEntity>,
     private botService: BotUtilityService,
-    private configService: ConfigService
-  ) {
-  }
+    private configService: ConfigService,
+  ) {}
 
   create(user: DeepPartial<UserEntity>) {
     const newUser = this.usersRepository.create(user);
@@ -37,12 +57,15 @@ export class UsersService {
 
   findAll(): Promise<UserEntity[]> {
     return this.usersRepository.find({
-      relations: ["minecraftUser"]
+      relations: ['minecraftUser'],
     });
   }
 
   findOne(discordID: string): Promise<UserEntity> {
-    return this.usersRepository.findOne({ where: { discordID }, relations: ["minecraftUser"] });
+    return this.usersRepository.findOne({
+      where: { discordID },
+      relations: ['minecraftUser'],
+    });
   }
 
   async remove(id: string): Promise<void> {
@@ -58,7 +81,10 @@ export class UsersService {
    * @param roles[]
    */
   countByRoles(roles: UserRole[]): Promise<number> {
-    return this.usersRepository.createQueryBuilder("user").where("user.role IN (:...roles)", { roles }).getCount();
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .where('user.role IN (:...roles)', { roles })
+      .getCount();
   }
 
   /**
@@ -74,9 +100,11 @@ export class UsersService {
    */
   async acceptUser(userWhoWasVote: UserEntity) {
     if (userWhoWasVote.role !== UserRole.CANDIDATE) {
-      throw new Error("User is not pre candidate");
+      throw new Error('User is not pre candidate');
     }
-    await this.update(userWhoWasVote.discordID, { candidatureAcceptedAt: new Date() });
+    await this.update(userWhoWasVote.discordID, {
+      candidatureAcceptedAt: new Date(),
+    });
     return await this.updateRole(userWhoWasVote, UserRole.PRETOPIEN);
   }
 
@@ -86,7 +114,7 @@ export class UsersService {
    */
   async rejectUser(userToReject: UserEntity) {
     if (userToReject.role !== UserRole.PRE_ACCEPTED) {
-      throw new Error("User is not pre accepted");
+      throw new Error('User is not pre accepted');
     }
     return await this.updateRole(userToReject, UserRole.REFUSED);
   }
@@ -99,47 +127,123 @@ export class UsersService {
   async updateRole(user: UserEntity, role: UserRole) {
     const previousRole = user.role;
     await this.update(user.discordID, { role: role });
-    await this.botService.addRole(user.discordID, this.DISCORD_GUILD_ID, this.getDiscordRole(role));
+    await this.botService.addRole(
+      user.discordID,
+      this.DISCORD_GUILD_ID,
+      this.getDiscordRole(role),
+    );
     switch (role) {
       case UserRole.CANDIDATE:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_GHOST);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_GHOST,
+        );
         break;
       case UserRole.PRE_ACCEPTED:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_CANDIDATE);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_CANDIDATE,
+        );
         break;
       case UserRole.PRETOPIEN:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_PRE_ACCEPTED);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_CANDIDATE);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_PRE_ACCEPTED,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_CANDIDATE,
+        );
         break;
       case UserRole.LITOPIEN:
         if (previousRole === UserRole.PRETOPIEN) {
-          await this.botService.sendPrivateMessage(user.discordID, "🎉 Félicitations, tu es maintenant Litopien ! 🎉 Tu peux désormais voter pour les candidats 🗳️.");
-          await this.botService.sendMessageToChannel(this.DISCORD_CANDIDATURE_CHANNEL_ID, `🎊 Félicitations à ${user.discordNickname} qui devient Litopien ! 🎊`);
+          await this.botService.sendPrivateMessage(
+            user.discordID,
+            '🎉 Félicitations, tu es maintenant Litopien ! 🎉 Tu peux désormais voter pour les candidats 🗳️.',
+          );
+          await this.botService.sendMessageToChannel(
+            this.DISCORD_CANDIDATURE_CHANNEL_ID,
+            `🎊 Félicitations à ${user.discordNickname} qui devient Litopien ! 🎊`,
+          );
         }
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_PRETOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_INACTIVE_LITOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_ACTIVE_LITOPIEN);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_PRETOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_INACTIVE_LITOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_ACTIVE_LITOPIEN,
+        );
         break;
       case UserRole.ACTIVE_LITOPIEN:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_INACTIVE_LITOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_PRETOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_LITOPIEN);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_INACTIVE_LITOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_PRETOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_LITOPIEN,
+        );
         break;
       case UserRole.INACTIVE_LITOPIEN:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_PRETOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_LITOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_ACTIVE_LITOPIEN);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_PRETOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_LITOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_ACTIVE_LITOPIEN,
+        );
         break;
       case UserRole.REFUSED:
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_PRE_ACCEPTED);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_LITOPIEN);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_CANDIDATE);
-        await this.botService.removeRole(user.discordID, this.DISCORD_GUILD_ID, this.DISCORD_ROLE_GHOST);
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_PRE_ACCEPTED,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_LITOPIEN,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_CANDIDATE,
+        );
+        await this.botService.removeRole(
+          user.discordID,
+          this.DISCORD_GUILD_ID,
+          this.DISCORD_ROLE_GHOST,
+        );
         break;
     }
-
   }
-
 
   /**
    * Return the discord role id of a user role
@@ -175,7 +279,10 @@ export class UsersService {
    * @param roles UserRole[]
    */
   async getAllUsersWithRoles(roles: UserRole[]): Promise<UserEntity[]> {
-    return await this.usersRepository.find({ where: { role: In(roles) }, relations: ["minecraftUser"] });
+    return await this.usersRepository.find({
+      where: { role: In(roles) },
+      relations: ['minecraftUser'],
+    });
   }
 
   /**
@@ -184,15 +291,21 @@ export class UsersService {
    */
   async getUserByNickname(minecraftNickname: string): Promise<UserEntity> {
     // le wehere se trouve dans munecraftUser.minecrafPseudo car c'est le nom de la colonne dans la table minecraftUser
-    return await this.usersRepository.createQueryBuilder("user").leftJoinAndSelect("user.minecraftUser", "minecraftUser").where("minecraftUser.minecraftNickname = :minecraftNickname", { minecraftNickname }).getOne();
+    return await this.usersRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.minecraftUser', 'minecraftUser')
+      .where('minecraftUser.minecraftNickname = :minecraftNickname', {
+        minecraftNickname,
+      })
+      .getOne();
   }
-
 
   async updateLastUpdate(uuid: string): Promise<UserEntity> {
     const user = await this.usersRepository
-      .createQueryBuilder("user")
-      .leftJoinAndSelect("user.minecraftUser", "minecraftUser")
-      .where("minecraftUser.minecraftUUID = :uuid", { uuid }).getOne();
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.minecraftUser', 'minecraftUser')
+      .where('minecraftUser.minecraftUUID = :uuid', { uuid })
+      .getOne();
     if (!user) {
       this.logger.warn(`User not found with uuid: ${uuid}`);
       throw new NotFoundException('User not found');
@@ -201,5 +314,4 @@ export class UsersService {
     user.lastActivity = new Date();
     return this.usersRepository.save(user);
   }
-
 }

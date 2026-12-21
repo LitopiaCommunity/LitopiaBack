@@ -1,5 +1,11 @@
 import { ISession } from 'connect-typeorm';
-import { Column, DeleteDateColumn, Entity, Index, PrimaryColumn } from "typeorm";
+import {
+  Column,
+  DeleteDateColumn,
+  Entity,
+  Index,
+  PrimaryColumn,
+} from 'typeorm';
 
 //It maybe will be used when I can store those sessions :/
 @Entity({ name: 'sessions' })
@@ -15,5 +21,5 @@ export class SessionEntity implements ISession {
   json: string;
 
   @DeleteDateColumn()
-  deleteAt:Date
+  deleteAt: Date;
 }

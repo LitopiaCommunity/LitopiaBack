@@ -1,16 +1,26 @@
-import { Injectable, Logger } from "@nestjs/common";
-import { InjectDiscordClient } from "@discord-nestjs/core";
-import { APIEmbed, Client, Message, MessageReaction, PartialMessage, TextChannel, User } from "discord.js";
-import { UserDetails } from "../../auth/utils/authentication.types";
-import { firstValueFrom } from "rxjs";
-import { HttpService } from "@nestjs/axios";
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectDiscordClient } from '@discord-nestjs/core';
+import {
+  APIEmbed,
+  Client,
+  Message,
+  MessageReaction,
+  PartialMessage,
+  TextChannel,
+  User,
+} from 'discord.js';
+import { UserDetails } from '../../auth/utils/authentication.types';
+import { firstValueFrom } from 'rxjs';
+import { HttpService } from '@nestjs/axios';
 
 @Injectable()
 export class BotUtilityService {
   private readonly logger = new Logger(BotUtilityService.name);
 
-  constructor(@InjectDiscordClient() private readonly client: Client, private httpService:HttpService) {
-  }
+  constructor(
+    @InjectDiscordClient() private readonly client: Client,
+    private httpService: HttpService,
+  ) {}
 
   /**
    * Send a message to the candidature channel
@@ -43,7 +53,7 @@ export class BotUtilityService {
     const textChannel = channel as TextChannel;
     this.logger.log(`Sending embed message to ${textChannel.name}`);
     try {
-      if (typeof payload === "string") {
+      if (typeof payload === 'string') {
         await textChannel.send(payload);
       } else {
         return await textChannel.send({ embeds: [payload] });
@@ -60,10 +70,14 @@ export class BotUtilityService {
    * @param emoji
    * @param callback (user, reaction) => void
    */
-  async listenForReaction(message: Message<true>, emoji: string, callback: (reaction: MessageReaction, user: User) => void) {
+  async listenForReaction(
+    message: Message<true>,
+    emoji: string,
+    callback: (reaction: MessageReaction, user: User) => void,
+  ) {
     await message.react(emoji);
     const collector = message.createReactionCollector({ dispose: true });
-    collector.on("collect", (reaction, user) => {
+    collector.on('collect', (reaction, user) => {
       if (reaction.emoji.name === emoji) {
         callback(reaction, user);
       }
@@ -76,8 +90,14 @@ export class BotUtilityService {
    * @param user discord user
    * @param emoji The emoji string
    */
-  async removeUserReactionFromMessage(message: Message | PartialMessage, user: User, emoji: string) {
-    const emojiReaction = message.reactions.cache.find((reaction) => reaction.emoji.name === emoji);
+  async removeUserReactionFromMessage(
+    message: Message | PartialMessage,
+    user: User,
+    emoji: string,
+  ) {
+    const emojiReaction = message.reactions.cache.find(
+      (reaction) => reaction.emoji.name === emoji,
+    );
     if (!emojiReaction) {
       this.logger.error(`Reaction ${emoji} not found on message ${message.id}`);
       return;
@@ -135,13 +155,19 @@ export class BotUtilityService {
    * Automatically join user on Litopia server
    * @param user
    */
-  async automaticallyConnectUserToDiscordServer(user:UserDetails){
-    return await firstValueFrom(this.httpService.put(`https://discordapp.com/api/v8/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.discordId}`, {
-      access_token: user.accessToken
-    }, {
-      headers: {
-        Authorization: 'Bot ' + process.env.DISCORD_CLIENT_TOKEN
-      }
-    }));
+  async automaticallyConnectUserToDiscordServer(user: UserDetails) {
+    return await firstValueFrom(
+      this.httpService.put(
+        `https://discordapp.com/api/v8/guilds/${process.env.DISCORD_GUILD_ID}/members/${user.discordId}`,
+        {
+          access_token: user.accessToken,
+        },
+        {
+          headers: {
+            Authorization: 'Bot ' + process.env.DISCORD_CLIENT_TOKEN,
+          },
+        },
+      ),
+    );
   }
 }

@@ -3,170 +3,220 @@ import {
   DiscordTransformedCommand,
   Payload,
   TransformedCommandExecutionContext,
-  UsePipes
-} from "@discord-nestjs/core";
-import { TransformPipe } from "@discord-nestjs/common";
-import { Injectable } from "@nestjs/common";
-import { VoteDto } from "./dto/vote.dto";
-import { UsersVotesService } from "../../../models/users-votes/users-votes.service";
-import { UserEntity } from "../../../models/users/user.entity";
-import { VoteType } from "../../../models/users-votes/user-vote.entity";
-import { APIEmbed } from "discord.js";
-import { UsersService } from "../../../models/users/users.service";
+  UsePipes,
+} from '@discord-nestjs/core';
+import { TransformPipe } from '@discord-nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { VoteDto } from './dto/vote.dto';
+import { UsersVotesService } from '../../../models/users-votes/users-votes.service';
+import { UserEntity } from '../../../models/users/user.entity';
+import { VoteType } from '../../../models/users-votes/user-vote.entity';
+import { APIEmbed } from 'discord.js';
+import { UsersService } from '../../../models/users/users.service';
 
 @Command({
-  name: "vote",
-  description: "Commande pour afficher vos votes",
-  defaultMemberPermissions:["ViewChannel"]
+  name: 'vote',
+  description: 'Commande pour afficher vos votes',
+  defaultMemberPermissions: ['ViewChannel'],
 })
 @UsePipes(TransformPipe)
 @Injectable()
 export class VoteCommand implements DiscordTransformedCommand<VoteDto> {
+  constructor(
+    private usersVoteService: UsersVotesService,
+    private userService: UsersService,
+  ) {}
 
-  constructor(private usersVoteService:UsersVotesService,private userService: UsersService) {
-  }
-
-  async handler(@Payload() dto: VoteDto, { interaction }: TransformedCommandExecutionContext) {
-    if(dto.userId){
+  async handler(
+    @Payload() dto: VoteDto,
+    { interaction }: TransformedCommandExecutionContext,
+  ) {
+    if (dto.userId) {
       const user = await this.userService.findOne(dto.userId);
-      if(user){
+      if (user) {
         return this.generateCandidateVoteEmbed(user);
       }
-    }else{
-      const userVote = await this.userService.findOne(interaction.member.user.id);
+    } else {
+      const userVote = await this.userService.findOne(
+        interaction.member.user.id,
+      );
       return this.generateUserVoteEmbed(userVote);
     }
   }
 
-
   async generateUserVoteEmbed(userVote: UserEntity) {
-    const voteForYou = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.FOR);
-    const voteAgainstYou = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.AGAINST);
-    const voteAbstention = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.ABSTENTION);
-    const yourVoteFor = await this.usersVoteService.getNumberOfVotesFromVoter(userVote, VoteType.FOR);
-    const yourVoteAgainst = await this.usersVoteService.getNumberOfVotesFromVoter(userVote, VoteType.AGAINST);
-    const yourVoteAbstention = await this.usersVoteService.getNumberOfVotesFromVoter(userVote, VoteType.ABSTENTION);
+    const voteForYou = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.FOR,
+    );
+    const voteAgainstYou = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.AGAINST,
+    );
+    const voteAbstention = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.ABSTENTION,
+    );
+    const yourVoteFor = await this.usersVoteService.getNumberOfVotesFromVoter(
+      userVote,
+      VoteType.FOR,
+    );
+    const yourVoteAgainst =
+      await this.usersVoteService.getNumberOfVotesFromVoter(
+        userVote,
+        VoteType.AGAINST,
+      );
+    const yourVoteAbstention =
+      await this.usersVoteService.getNumberOfVotesFromVoter(
+        userVote,
+        VoteType.ABSTENTION,
+      );
     const yourTotalVote = yourVoteFor + yourVoteAgainst + yourVoteAbstention;
-    const yourVote = await this.usersVoteService.getVoteFromUserToUserThatAreCandidate(userVote);
+    const yourVote =
+      await this.usersVoteService.getVoteFromUserToUserThatAreCandidate(
+        userVote,
+      );
 
-    let yourVoteString = "";
+    let yourVoteString = '';
     if (yourVote) {
       for (const vote of yourVote) {
-        yourVoteString += `- ${vote.vote === VoteType.FOR ? '👍' : vote.vote === VoteType.AGAINST ? '👎' : '🤷'} : \`${vote.votedFor.discordNickname}\`\n`;
+        yourVoteString += `- ${
+          vote.vote === VoteType.FOR
+            ? '👍'
+            : vote.vote === VoteType.AGAINST
+            ? '👎'
+            : '🤷'
+        } : \`${vote.votedFor.discordNickname}\`\n`;
       }
     }
 
-    let fields = []
+    let fields = [];
     if (voteForYou > 0) {
       fields = [
         {
-          name: "Votes pour vous",
+          name: 'Votes pour vous',
           value: voteForYou.toString(),
-          inline: true
+          inline: true,
         },
         {
-          name: "Votes contre vous",
+          name: 'Votes contre vous',
           value: voteAgainstYou.toString(),
-          inline: true
+          inline: true,
         },
         {
           name: "Votes d'abstention",
           value: voteAbstention.toString(),
-          inline: true
-        }
-      ]
+          inline: true,
+        },
+      ];
     }
 
-    if (yourTotalVote> 0) {
+    if (yourTotalVote > 0) {
       fields.push(
         {
-          name: "Votes pour",
+          name: 'Votes pour',
           value: yourVoteFor.toString(),
-          inline: true
+          inline: true,
         },
         {
-          name: "Votes contre",
+          name: 'Votes contre',
           value: yourVoteAgainst.toString(),
-          inline: true
+          inline: true,
         },
         {
           name: "Votes d'abstention",
           value: yourVoteAbstention.toString(),
-          inline: true
-        }
-      )
+          inline: true,
+        },
+      );
     }
 
-    if (yourVoteString.length > 0){
+    if (yourVoteString.length > 0) {
       fields.push({
-        name: "Votes que vous avez fait",
+        name: 'Votes que vous avez fait',
         value: yourVoteString,
-        inline: false
-      })
+        inline: false,
+      });
     }
 
     const embed: APIEmbed = {
-      title: "Informations sur vos votes",
+      title: 'Informations sur vos votes',
       color: 0x00ff00,
-      fields
-    }
+      fields,
+    };
     return { embeds: [embed] };
   }
 
   async generateCandidateVoteEmbed(userVote: UserEntity) {
-    const voteFor = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.FOR);
-    const voteAgainst = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.AGAINST);
-    const voteAbstention = await this.usersVoteService.getNumberOfSelectedVotes(userVote, VoteType.ABSTENTION);
+    const voteFor = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.FOR,
+    );
+    const voteAgainst = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.AGAINST,
+    );
+    const voteAbstention = await this.usersVoteService.getNumberOfSelectedVotes(
+      userVote,
+      VoteType.ABSTENTION,
+    );
     const totalVote = voteFor + voteAgainst + voteAbstention;
-    const voteOfUser = await this.usersVoteService.getListOfUserThatHaveVoteForUser(userVote);
-    let voteOfUserString = "";
+    const voteOfUser =
+      await this.usersVoteService.getListOfUserThatHaveVoteForUser(userVote);
+    let voteOfUserString = '';
     if (voteOfUser) {
       for (const vote of voteOfUser) {
-        voteOfUserString += `- ${vote.vote === VoteType.FOR ? '👍' : vote.vote === VoteType.AGAINST ? '👎' : '🤷'} : \`${vote.voter.discordNickname}\`\n`;
+        voteOfUserString += `- ${
+          vote.vote === VoteType.FOR
+            ? '👍'
+            : vote.vote === VoteType.AGAINST
+            ? '👎'
+            : '🤷'
+        } : \`${vote.voter.discordNickname}\`\n`;
       }
     }
     let fields;
     if (totalVote > 0) {
       fields = [
         {
-          name: "Votes pour",
+          name: 'Votes pour',
           value: voteFor.toString(),
-          inline: true
+          inline: true,
         },
         {
-          name: "Votes contre",
+          name: 'Votes contre',
           value: voteAgainst.toString(),
-          inline: true
+          inline: true,
         },
         {
           name: "Votes d'abstention",
           value: voteAbstention.toString(),
-          inline: true
-        }
-      ]
-      if (voteOfUserString.length > 0){
+          inline: true,
+        },
+      ];
+      if (voteOfUserString.length > 0) {
         fields.push({
-          name: "Personne qui ont voté pour "+userVote.discordNickname,
+          name: 'Personne qui ont voté pour ' + userVote.discordNickname,
           value: voteOfUserString,
-          inline: false
-        })
+          inline: false,
+        });
       }
-    }else{
+    } else {
       fields = [
         {
-          name: "Pas de donnes",
-          value: "Impossible de retrouver les données de vote de "+userVote.discordNickname,
-        }
-      ]
+          name: 'Pas de donnes',
+          value:
+            'Impossible de retrouver les données de vote de ' +
+            userVote.discordNickname,
+        },
+      ];
     }
-
 
     const embed: APIEmbed = {
-      title: "Informations sur les votes",
+      title: 'Informations sur les votes',
       color: 0x00ff00,
-      fields
-    }
+      fields,
+    };
     return { embeds: [embed] };
   }
-
 }
