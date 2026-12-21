@@ -6,3 +6,9 @@ coverage
 .idea
 npm-debug.log
 *.log
+.env
+.env.*
+!.env.exemple
+exports
+work
+test
