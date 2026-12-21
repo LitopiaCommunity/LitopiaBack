@@ -4,6 +4,12 @@ export class InitSchema1770854400000 implements MigrationInterface {
   name = 'InitSchema1770854400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
+    // A database created before migrations existed (by TypeORM `synchronize`, as on the old
+    // server, then restored from its dump) already has this schema: CREATE TYPE would fail and
+    // the container would never start. The migration is then only recorded as applied.
+    if (await queryRunner.hasTable('user_entity')) {
+      return;
+    }
     await queryRunner.query(
       `CREATE TYPE "public"."user_entity_role_enum" AS ENUM ('ghost', 'candidate', 'pre-accepted', 'pretopien', 'litopien', 'active-litopien', 'inactive-litopien', 'ban', 'refuse', 'litogod', 'unique-god')`,
     );
