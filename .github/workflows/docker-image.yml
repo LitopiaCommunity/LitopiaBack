@@ -7,15 +7,23 @@ on:
     tags:
       - "*"
 
+permissions:
+  contents: read
+
 jobs:
+  # The image is only built if lint, tests and build pass
+  checks:
+    uses: ./.github/workflows/tests.yml
+
   build-and-push:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

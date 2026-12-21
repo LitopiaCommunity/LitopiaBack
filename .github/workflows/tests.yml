@@ -1,21 +1,28 @@
 name: Tests and builds app
+
+# Runs on pull requests and on branches other than main. On main and on tags,
+# docker-image.yml runs these same checks before building the image.
 on:
-  push:
-    branches: [ "main" ]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
+  push:
+    branches-ignore: ["main"]
+  workflow_call:
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  checks:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [16.x]
     steps:
-      - uses: actions/checkout@v3
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@v5
+      - name: Use Node.js 22
+        uses: actions/setup-node@v5
         with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
-      - run: npm install
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
