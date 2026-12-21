@@ -1,7 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { SessionsModule } from './models/sessions/sessions.module';
-import * as session from 'express-session';
 import * as passport from 'passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
@@ -19,13 +18,7 @@ import { BotFunctionModule } from './bot/utils/bot.function.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LitopiaSchedulerModule } from './scheduler/litopia-scheduler.module';
 import { SessionsService } from './models/sessions/sessions.service';
-import { isProduction } from './config/env';
-import { SessionStore } from './auth/session/session-store';
-import {
-  buildSessionOptions,
-  resolveSessionSecret,
-  SESSION_CLEANUP_LIMIT,
-} from './auth/session/session.config';
+import { createSessionMiddleware } from './auth/session/session.config';
 
 @Module({
   imports: [
@@ -87,19 +80,12 @@ export class AppModule implements NestModule {
   ) {}
 
   configure(consumer: MiddlewareConsumer) {
-    const production = isProduction(this.configService);
-    const secret = resolveSessionSecret(
-      this.configService.get<string>('SESSION_SECRET'),
-      production,
-    );
-    // Sessions live in Postgres: they survive restarts and deployments
-    const store = new SessionStore({
-      cleanupLimit: SESSION_CLEANUP_LIMIT,
-    }).connect(this.sessionsService.sessionsRepository);
-
     consumer
       .apply(
-        session(buildSessionOptions({ secret, production, store })),
+        createSessionMiddleware(
+          this.configService,
+          this.sessionsService.sessionsRepository,
+        ),
         passport.initialize(),
         passport.session(),
       )

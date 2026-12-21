@@ -1,5 +1,12 @@
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ISession } from 'connect-typeorm';
+import { RequestHandler } from 'express';
+import * as session from 'express-session';
 import { SessionOptions, Store } from 'express-session';
+import { Repository } from 'typeorm';
+import { isProduction } from '../../config/env';
+import { SessionStore } from './session-store';
 
 /** A user stays logged in for 30 days (with 60 s they were logged out a minute after logging in). */
 export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -69,4 +76,24 @@ export function buildSessionOptions(params: {
       maxAge: SESSION_MAX_AGE_MS,
     },
   };
+}
+
+/**
+ * The session middleware of the app (AppModule): signed with SESSION_SECRET, sessions kept in
+ * Postgres. Throws in production when SESSION_SECRET is missing or too short.
+ */
+export function createSessionMiddleware(
+  configService: ConfigService,
+  repository: Repository<ISession>,
+): RequestHandler {
+  const production = isProduction(configService);
+  const secret = resolveSessionSecret(
+    configService.get<string>('SESSION_SECRET'),
+    production,
+  );
+  // Sessions survive restarts and deployments
+  const store = new SessionStore({
+    cleanupLimit: SESSION_CLEANUP_LIMIT,
+  }).connect(repository);
+  return session(buildSessionOptions({ secret, production, store }));
 }
