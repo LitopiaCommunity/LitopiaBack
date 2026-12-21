@@ -35,7 +35,8 @@ import { LitopiaSchedulerModule } from './scheduler/litopia-scheduler.module';
         password: configService.get<string>('DATABASE_PASS'),
         database: configService.get<string>('DATABASE_NAME'),
         entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        synchronize: !configService.get<boolean>('PRODUCTION'),
+        // The schema only changes through migrations (src/database/migrations), never at startup
+        synchronize: false,
         logging: [],
       }),
       inject: [ConfigService],
