@@ -1,24 +1,29 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Response } from 'express';
 import { MinecraftUsersController } from './minecraft-users.controller';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { MinecraftUserEntity } from './minecraft-user.entity';
 import { MinecraftUsersService } from './minecraft-users.service';
-import { AppModule } from '../../app.module';
 
 describe('MinecraftUsersController', () => {
-  let controller: MinecraftUsersController;
+  const response = () => {
+    const res = { status: jest.fn(), send: jest.fn() };
+    res.status.mockReturnValue(res);
+    return res;
+  };
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      imports: [AppModule, TypeOrmModule.forFeature([MinecraftUserEntity])],
-      providers: [MinecraftUsersService],
-      controllers: [MinecraftUsersController],
-    }).compile();
+  it.each([
+    [true, 200],
+    [false, 404],
+  ])('a known player (%p) answers %p', async (exists, status) => {
+    const service = { isMcUserExist: jest.fn().mockResolvedValue(exists) };
+    const controller = new MinecraftUsersController(
+      service as unknown as MinecraftUsersService,
+    );
+    const res = response();
 
-    controller = module.get<MinecraftUsersController>(MinecraftUsersController);
-  });
+    await controller.isMinecraftUserExist(
+      '069a79f4-44e9-4726-a5be-fca90e38aaf5',
+      res as unknown as Response,
+    );
 
-  it('should be defined', () => {
-    expect(controller).toBeDefined();
+    expect(res.status).toHaveBeenCalledWith(status);
   });
 });
