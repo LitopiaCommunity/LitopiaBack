@@ -87,7 +87,8 @@ export class AppModule implements NestModule {
           cookie: {
             sameSite: true,
             httpOnly: false,
-            maxAge: 60000,
+            // 30 days: with 60 s the user was logged out one minute after logging in
+            maxAge: 30 * 24 * 60 * 60 * 1000,
           },
         }),
         passport.initialize(),

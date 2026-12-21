@@ -33,11 +33,16 @@ export class AuthController {
   })
   @UseGuards(DiscordAuthGuard)
   redirect(@Res() res: Response) {
+    // The login popup can't rely on window.opener: Discord's login page sends
+    // Cross-Origin-Opener-Policy, which cuts the link between the popup and the site.
+    // So the site is told through BroadcastChannel / localStorage (same origin), and if the
+    // popup can't close itself it goes back to the home page, where the user is now logged in.
     res.status(200).send(`
       <script>
-        setTimeout(function() {
-            window.close()
-        }, 100);
+        try { new BroadcastChannel('litopia-auth').postMessage('login'); } catch (e) {}
+        try { localStorage.setItem('litopia-auth', String(Date.now())); } catch (e) {}
+        window.close();
+        setTimeout(function() { window.location.replace('/'); }, 300);
       </script>`)
   }
 
