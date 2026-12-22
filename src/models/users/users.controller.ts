@@ -6,8 +6,10 @@ import {
   Param,
   Post,
   Query,
+  Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { UsersService } from './users.service';
 import {
   ApiBody,
@@ -18,6 +20,13 @@ import {
 } from '@nestjs/swagger';
 import { UserEntity, UserRole } from './user.entity';
 import { ConfigService } from '@nestjs/config';
+import {
+  canSeeHiddenAccounts,
+  HIDDEN_ROLES,
+  PublicUser,
+  toPublicUser,
+  Viewer,
+} from './user-visibility';
 
 @ApiTags('users')
 @Controller('api/users')
@@ -38,8 +47,13 @@ export class UsersController {
     type: UserEntity,
     isArray: true,
   })
-  async getAllUser(): Promise<UserEntity[]> {
-    return this.usersService.findAll();
+  async getAllUser(@Req() req: Request): Promise<PublicUser[]> {
+    const viewer = <Viewer>req.user;
+    const everyAccount = canSeeHiddenAccounts(viewer);
+    const users = await this.usersService.findAll();
+    return users
+      .filter((user) => everyAccount || !HIDDEN_ROLES.includes(user.role))
+      .map((user) => toPublicUser(user, viewer));
   }
 
   @Get('by-roles')
@@ -56,11 +70,17 @@ export class UsersController {
   })
   async getUserByRoles(
     @Query() userRoles: { userRoles: UserRole[] },
-  ): Promise<UserEntity[]> {
+    @Req() req: Request,
+  ): Promise<PublicUser[]> {
     if (typeof userRoles.userRoles !== 'object') {
       userRoles.userRoles = [userRoles.userRoles];
     }
-    return this.usersService.getAllUsersWithRoles(userRoles.userRoles);
+    const viewer = <Viewer>req.user;
+    const roles = userRoles.userRoles.filter(
+      (role) => canSeeHiddenAccounts(viewer) || !HIDDEN_ROLES.includes(role),
+    );
+    const users = await this.usersService.getAllUsersWithRoles(roles);
+    return users.map((user) => toPublicUser(user, viewer));
   }
 
   @Get('by-nickname')
@@ -75,8 +95,20 @@ export class UsersController {
   })
   async getUserByNickname(
     @Query() minecraftPseudo: { nickname: string },
-  ): Promise<UserEntity> {
-    return this.usersService.getUserByNickname(minecraftPseudo.nickname);
+    @Req() req: Request,
+  ): Promise<PublicUser | null> {
+    const viewer = <Viewer>req.user;
+    const user = await this.usersService.getUserByNickname(
+      minecraftPseudo.nickname,
+    );
+    // A hidden account answers like an unknown nickname
+    if (
+      !user ||
+      (HIDDEN_ROLES.includes(user.role) && !canSeeHiddenAccounts(viewer))
+    ) {
+      return null;
+    }
+    return toPublicUser(user, viewer);
   }
 
   @Post(':uuid/last-update')

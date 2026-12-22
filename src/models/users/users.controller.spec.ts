@@ -40,10 +40,16 @@ describe('UsersController', () => {
   });
 
   it('by-roles accepts a single role as well as a list', async () => {
-    await controller.getUserByRoles({ userRoles: UserRole.LITOPIEN as any });
-    await controller.getUserByRoles({
-      userRoles: [UserRole.LITOPIEN, UserRole.LITOGOD],
-    });
+    await controller.getUserByRoles(
+      { userRoles: UserRole.LITOPIEN as any },
+      {} as any,
+    );
+    await controller.getUserByRoles(
+      {
+        userRoles: [UserRole.LITOPIEN, UserRole.LITOGOD],
+      },
+      {} as any,
+    );
 
     expect(usersService.getAllUsersWithRoles).toHaveBeenNthCalledWith(1, [
       UserRole.LITOPIEN,
