@@ -1,6 +1,6 @@
 name: Tests and builds app
 
-# Runs on pull requests and on branches other than main. On main and on tags,
+# Runs on pull requests and on branches other than main. On tags,
 # docker-image.yml runs these same checks before building the image.
 on:
   pull_request:
