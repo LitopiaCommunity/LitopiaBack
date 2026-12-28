@@ -19,6 +19,7 @@ import { SseMessage, SseParser } from './client/sse-parser';
 import { GameServerModule } from './game-server.module';
 import { GameServerService } from './game-server.service';
 import { HiddenPlayersService } from './hidden-players.service';
+import * as statsChanges from './player-stats-changes';
 import { PlayerStatsRecorder } from './player-stats.recorder';
 import { PlayerStatsStore } from './player-stats.store';
 
@@ -114,13 +115,15 @@ describe('game server', () => {
       },
       ...changes,
     });
-  const sendLive = (uuid: string, blocksMined: number, at = now()) =>
+  /** Like the version 2.0 of the mod, unless `stats` is among the changes. */
+  const sendLive = (uuid: string, blocksMined: number, changes = {}) =>
     gameServer.send('player-live', {
       uuid,
-      at,
+      at: now(),
       distanceCm: 5000,
       blocksMined,
       playTimeTicks: 500,
+      ...changes,
     });
 
   const startApp = async (env: Record<string, string>) => {
@@ -362,7 +365,7 @@ describe('game server', () => {
       expect(await lastActivity('1')).toBeLessThanOrEqual(Date.now());
     });
 
-    it('sends the live values, without writing each of them', async () => {
+    it('follows every statistic live, without writing each value', async () => {
       await addAccount('1', MEMBER, UserRole.LITOPIEN);
       await startConnected();
       sendJoin(MEMBER);
@@ -370,37 +373,169 @@ describe('game server', () => {
       await waitFor(() => isSaved(MEMBER));
       await app.get(PlayerStatsRecorder).flush();
       const activity = await lastActivity('1');
-      const saveTotals = jest.spyOn(app.get(PlayerStatsStore), 'saveTotals');
+      const store = app.get(PlayerStatsStore);
+      const saveSnapshot = jest.spyOn(store, 'saveSnapshot');
 
       const browser = await openStream(`${statsPath(MEMBER)}/stream`);
       await waitFor(() => browser.messages.length === 1);
-      sendLive(MEMBER, 14);
-      sendLive(MEMBER, 15);
-      // Older than what is known: ignored
-      sendLive(MEMBER, 2, now(-60_000));
-      sendLive(MEMBER, 16);
-      await waitFor(() => browser.messages.length === 4);
+      sendLive(MEMBER, 14, {
+        stats: {
+          'minecraft:mined': { 'minecraft:stone': 13 },
+          'minecraft:custom': { 'minecraft:jump': 10 },
+        },
+      });
+      sendLive(MEMBER, 15, {
+        stats: {
+          'minecraft:mined': { 'minecraft:sand': 1 },
+          'minecraft:custom': {
+            'minecraft:deaths': 4,
+            'minecraft:mob_kills': 2,
+            'minecraft:player_kills': 1,
+          },
+          'minecraft:killed': { 'minecraft:zombie': 2 },
+        },
+      });
+      await waitFor(() => browser.messages.length === 3);
 
-      expect(browser.values.map((value) => value.blocksMined)).toEqual([
-        13, 14, 15, 16,
-      ]);
-      expect(browser.values[3]).toEqual({
+      const custom = {
+        'minecraft:walk_one_cm': 100,
+        'minecraft:swim_one_cm': 20,
+        'minecraft:play_time': 400,
+        'minecraft:deaths': 3,
+        'minecraft:jump': 9,
+      };
+      const first = browser.values[0];
+      expect(first).toMatchObject({ blocksMined: 13, deaths: 3, jumps: 9 });
+      expect(first.stats).toEqual({
+        'minecraft:mined': { 'minecraft:stone': 12, 'minecraft:dirt': 1 },
+        'minecraft:custom': custom,
+      });
+      expect(browser.values[1].stats).toEqual({
+        'minecraft:mined': { 'minecraft:stone': 13 },
+        'minecraft:custom': { 'minecraft:jump': 10 },
+      });
+      const summary = {
+        distanceCm: 5000,
+        blocksMined: 15,
+        playTimeTicks: 500,
+        deaths: 4,
+        mobKills: 2,
+        playerKills: 1,
+        jumps: 10,
+      };
+      expect(browser.values[2]).toEqual({
         minecraftUUID: MEMBER,
+        world: WORLD,
         online: true,
         at: expect.any(String),
-        distanceCm: 5000,
-        blocksMined: 16,
-        playTimeTicks: 500,
+        ...summary,
+        stats: {
+          'minecraft:mined': { 'minecraft:sand': 1 },
+          'minecraft:custom': {
+            'minecraft:deaths': 4,
+            'minecraft:mob_kills': 2,
+            'minecraft:player_kills': 1,
+          },
+        },
       });
-      const { body } = await getJson(statsPath(MEMBER)).expect(200);
-      expect(body.summary).toMatchObject({ blocksMined: 16, deaths: 3 });
 
-      expect(saveTotals).not.toHaveBeenCalled();
+      const stats = {
+        'minecraft:mined': {
+          'minecraft:stone': 13,
+          'minecraft:dirt': 1,
+          'minecraft:sand': 1,
+        },
+        'minecraft:custom': {
+          ...custom,
+          'minecraft:deaths': 4,
+          'minecraft:jump': 10,
+          'minecraft:mob_kills': 2,
+          'minecraft:player_kills': 1,
+        },
+        'minecraft:killed': { 'minecraft:zombie': 2 },
+      };
+      const { body } = await getJson(statsPath(MEMBER)).expect(200);
+      expect(body).toMatchObject({ online: true, summary });
+      expect(body.stats).toEqual(stats);
+
+      expect(saveSnapshot).not.toHaveBeenCalled();
       await app.get(PlayerStatsRecorder).flush();
-      expect(saveTotals).toHaveBeenCalledTimes(1);
-      const saved = await app.get(PlayerStatsStore).findStats(MEMBER, WORLD);
-      expect(saved.blocksMined).toBe(16);
+      expect(saveSnapshot).toHaveBeenCalledTimes(1);
+      const saved = await store.findStats(MEMBER, WORLD);
+      expect(saved.blocksMined).toBe(15);
+      expect(saved.stats).toEqual(stats);
       expect(await lastActivity('1')).toBe(activity);
+    });
+
+    it('still works with a mod that only sends the totals live', async () => {
+      await startConnected();
+      sendJoin(MEMBER);
+      sendStats(MEMBER, 12);
+      await waitFor(() => isSaved(MEMBER));
+      const browser = await openStream(`${statsPath(MEMBER)}/stream`);
+      await waitFor(() => browser.messages.length === 1);
+
+      sendLive(MEMBER, 16);
+      await waitFor(() => browser.messages.length === 2);
+      sendStats(MEMBER, 20, { reason: 'leave', online: false });
+      await waitFor(() => browser.messages.length === 3);
+
+      expect(browser.values[1]).toMatchObject({ blocksMined: 16, jumps: 9 });
+      expect(browser.values[1].stats).toEqual({});
+      expect(browser.values[2].stats).toEqual({
+        'minecraft:mined': { 'minecraft:stone': 20 },
+      });
+    });
+
+    it('loses no change when the clock of the game server goes back', async () => {
+      await startConnected();
+      sendJoin(MEMBER);
+      sendStats(MEMBER, 12);
+      const browser = await openStream(`${statsPath(MEMBER)}/stream`);
+      await waitFor(() => browser.messages.length === 1);
+
+      sendLive(MEMBER, 14, {
+        at: now(-60_000),
+        stats: { 'minecraft:mined': { 'minecraft:stone': 13 } },
+      });
+      await waitFor(() => browser.messages.length === 2);
+
+      const [before, after] = browser.values;
+      expect(after.stats['minecraft:mined']['minecraft:stone']).toBe(13);
+      expect(after.at).toBe(before.at);
+    });
+
+    it('starts again from everything in a new world', async () => {
+      await startConnected();
+      sendJoin(MEMBER);
+      sendStats(MEMBER, 12, { world: 'LitopiaS8' });
+      const browser = await openStream(`${statsPath(MEMBER)}/stream`);
+      await waitFor(() => browser.messages.length === 1);
+
+      // Without the full statistics of the new world, these changes mean nothing
+      sendLive(MEMBER, 1, {
+        stats: { 'minecraft:mined': { 'minecraft:stone': 1 } },
+      });
+      sendStats(MEMBER, 12);
+      sendLive(MEMBER, 14, {
+        stats: { 'minecraft:mined': { 'minecraft:stone': 13 } },
+      });
+      await waitFor(() => browser.messages.length === 3);
+      await app.get(PlayerStatsRecorder).flush();
+
+      const [previous, entered, played] = browser.values;
+      expect(previous.world).toBe('LitopiaS8');
+      expect(entered.world).toBe(WORLD);
+      expect(entered.stats).toEqual(previous.stats);
+      expect(played.stats).toEqual({
+        'minecraft:mined': { 'minecraft:stone': 13 },
+      });
+      const stoneIn = async (world: string) => {
+        const { body } = await getJson(`${statsPath(MEMBER)}?world=${world}`);
+        return body.stats['minecraft:mined']['minecraft:stone'];
+      };
+      expect(await stoneIn('LitopiaS8')).toBe(12);
+      expect(await stoneIn(WORLD)).toBe(13);
     });
 
     it('takes in the players who left while the API was off', async () => {
@@ -426,21 +561,42 @@ describe('game server', () => {
         name: 'Old',
         world: 'LitopiaS8',
         at: new Date('2025-05-05T05:05:05Z'),
-        stats: {},
+        stats: {
+          'minecraft:custom': { 'minecraft:jump': 7 },
+          'minecraft:used': { 'minecraft:bread': 1 },
+        },
         totals: { distanceCm: 5_000_000_000, blocksMined: 2, playTimeTicks: 3 },
       });
+      const findLastStats = jest.spyOn(
+        app.get(PlayerStatsStore),
+        'findLastStats',
+      );
 
       const browser = await openStream(`${statsPath(STRANGER)}/stream`);
       await waitFor(() => browser.messages.length === 1);
 
       expect(browser.values[0]).toEqual({
         minecraftUUID: STRANGER,
+        world: 'LitopiaS8',
         online: false,
         at: '2025-05-05T05:05:05.000Z',
         distanceCm: 5_000_000_000,
         blocksMined: 2,
         playTimeTicks: 3,
+        deaths: 0,
+        mobKills: 0,
+        playerKills: 0,
+        jumps: 7,
+        stats: { 'minecraft:custom': { 'minecraft:jump': 7 } },
       });
+
+      // Then comes back: everything again, from the game server and no longer from the database
+      sendJoin(STRANGER);
+      sendStats(STRANGER, 12);
+      await waitFor(() => browser.messages.length === 2);
+      expect(Object.keys(browser.values[1].stats)).toHaveLength(2);
+      expect(browser.values[1]).toMatchObject({ world: WORLD, jumps: 9 });
+      expect(findLastStats).toHaveBeenCalledTimes(1);
     });
 
     it('chooses the world', async () => {
@@ -649,12 +805,16 @@ describe('game server', () => {
       await waitFor(() => visitors.every((v) => v.messages.length === 1));
 
       const createQueryRunner = jest.spyOn(dataSource, 'createQueryRunner');
-      for (let value = 10; value < 20; value += 1) {
-        sendLive(MEMBER, value);
+      const findLiveChanges = jest.spyOn(statsChanges, 'findLiveChanges');
+      for (let stone = 10; stone < 20; stone += 1) {
+        sendLive(MEMBER, stone + 1, {
+          stats: { 'minecraft:mined': { 'minecraft:stone': stone } },
+        });
       }
       await waitFor(() => visitors.every((v) => v.messages.length === 11));
 
       expect(createQueryRunner).not.toHaveBeenCalled();
+      expect(findLiveChanges).toHaveBeenCalledTimes(10);
       await getJson(statsPath(MEMBER)).expect(200);
       expect(createQueryRunner).toHaveBeenCalled();
       expect(await dataSource.getRepository(SessionEntity).count()).toBe(0);

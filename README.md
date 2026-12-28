@@ -84,15 +84,20 @@ Le mod LitopiaFabricPlugin expose un flux d'évènements (SSE) ; l'API s'y conne
 
 - À l'arrivée et au départ d'un joueur, toutes ses statistiques sont enregistrées dans
   `player_world_stats` (une ligne par joueur et par monde) et `lastActivity` de son compte avance.
-- Entre les deux, distance, blocs cassés et temps de jeu arrivent en direct ; ils sont écrits en
-  base une fois par minute au plus.
+- Entre les deux, le mod n'envoie que les statistiques qui ont changé (toutes les 2 s). L'API les
+  fusionne en mémoire avec les statistiques complètes et écrit le résultat en base une fois par minute
+  au plus. Avec un mod antérieur à la 2.1, seuls distance, blocs cassés et temps de jeu sont en direct.
 
 | Route publique | Contenu |
 | --- | --- |
 | `GET /api/game-server/players` | Nombre et liste des joueurs connectés |
 | `GET /api/game-server/players/stream` | La même chose en direct (SSE, évènement `players`) |
-| `GET /api/minecraft-users/:uuid/stats` | Statistiques d'un joueur (`?world=` pour une autre saison) |
-| `GET /api/minecraft-users/:uuid/stats/stream` | Ses totaux en direct (SSE, évènement `stats`) |
+| `GET /api/minecraft-users/:uuid/stats` | Statistiques d'un joueur (`?world=` pour une autre saison), à jour pendant qu'il joue |
+| `GET /api/minecraft-users/:uuid/stats/stream` | Ses statistiques en direct (SSE, évènement `stats`) |
+
+Le premier évènement `stats` contient toutes les entrées de `minecraft:custom` et `minecraft:mined`,
+les suivants seulement celles qui ont changé (toujours des totaux). Le navigateur les fusionne avec ce
+qu'il a déjà ; si `world` change, il repart de zéro : l'évènement contient alors de nouveau tout.
 
 Les comptes masqués (`HIDDEN_ROLES`) ne sont visibles que de l'équipe. Pour les autres visiteurs,
 leurs statistiques répondent 404 et ils ne sont ni listés ni comptés parmi les joueurs connectés. Un

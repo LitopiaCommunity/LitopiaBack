@@ -34,6 +34,8 @@ describe('parseGameServerEvent', () => {
         blocksMined: 2,
         playTimeTicks: 3,
       },
+      changes: {},
+      ignoredEntries: 0,
     });
     expect(parse('player-stats', stats).stats).toEqual(stats.stats);
   });
@@ -57,6 +59,8 @@ describe('parseGameServerEvent', () => {
     ['distanceCm', -1],
     ['blocksMined', 1.5],
     ['playTimeTicks', 1e300],
+    ['stats', []],
+    ['stats', null],
   ])('refuses a live value with %s = %p', (field, value) => {
     expect(() => parse('player-live', { ...live, [field]: value })).toThrow();
   });
@@ -91,6 +95,20 @@ describe('parseGameServerEvent', () => {
       'minecraft:mined': { 'minecraft:stone': 12 },
     });
     expect(event.ignoredEntries).toBe(4);
+  });
+
+  it('checks the changes of a live event like full statistics', () => {
+    const changes = {
+      'minecraft:custom': { 'minecraft:jump': 42, 'minecraft:deaths': -1 },
+      'minecraft:mined': ['nothing'],
+    };
+
+    const event = parse('player-live', { ...live, stats: changes });
+
+    expect(event.changes).toEqual({
+      'minecraft:custom': { 'minecraft:jump': 42 },
+    });
+    expect(event.ignoredEntries).toBe(2);
   });
 
   it('refuses broken JSON and another protocol', () => {

@@ -19,6 +19,20 @@ const PING_INTERVAL_MS = 15_000;
 /** Basile leaves, then comes back, at this interval. */
 const VISIT_INTERVAL_MS = 30_000;
 
+const MOVES = [
+  'minecraft:walk_one_cm',
+  'minecraft:sprint_one_cm',
+  'minecraft:aviate_one_cm',
+  'minecraft:horse_one_cm',
+];
+/** The last one is not among the first statistics of the players: a new entry appears. */
+const BLOCKS = [
+  'minecraft:stone',
+  'minecraft:oak_log',
+  'minecraft:deepslate',
+  'minecraft:diamond_ore',
+];
+
 if (!TOKEN) {
   console.error('GAME_SERVER_TOKEN is empty: put any value in .env');
   process.exit(1);
@@ -42,11 +56,16 @@ function createPlayer(uuid, name) {
       'minecraft:mined': {
         'minecraft:stone': 1200,
         'minecraft:oak_log': 85,
+        'minecraft:deepslate': 640,
+      },
+      'minecraft:killed': {
+        'minecraft:zombie': 60,
       },
       'minecraft:custom': {
         'minecraft:walk_one_cm': 1_250_000,
         'minecraft:sprint_one_cm': 3_400_000,
         'minecraft:aviate_one_cm': 9_800_000,
+        'minecraft:horse_one_cm': 700_000,
         'minecraft:play_time': 720_000,
         'minecraft:deaths': 4,
         'minecraft:mob_kills': 137,
@@ -98,7 +117,8 @@ function describeVisit(player) {
   };
 }
 
-function describeLive(player) {
+/** `changes`: only the statistics that changed, with their new totals. */
+function describeLive(player, changes) {
   const custom = player.stats['minecraft:custom'];
   const distances = Object.keys(custom)
     .filter((identifier) => identifier.endsWith('_one_cm'))
@@ -110,6 +130,7 @@ function describeLive(player) {
     distanceCm: distances.reduce((total, value) => total + value, 0),
     blocksMined: mined.reduce((total, value) => total + value, 0),
     playTimeTicks: custom['minecraft:play_time'],
+    stats: changes,
   };
 }
 
@@ -128,14 +149,38 @@ function leave(player) {
   console.log(`${player.name} leaves`);
 }
 
+/** Two seconds of play: some statistics move each time, others now and then. */
 function play(player) {
-  player.stats['minecraft:custom']['minecraft:sprint_one_cm'] +=
-    400 + Math.floor(Math.random() * 800);
-  player.stats['minecraft:custom']['minecraft:play_time'] += 40;
-  player.stats['minecraft:mined']['minecraft:stone'] += Math.floor(
-    Math.random() * 4,
-  );
-  sendToAll('player-live', describeLive(player));
+  const changes = {};
+  const increase = (type, identifier, amount) => {
+    if (amount === 0) {
+      return;
+    }
+    const total = (player.stats[type][identifier] ?? 0) + amount;
+    player.stats[type][identifier] = total;
+    changes[type] = { ...changes[type], [identifier]: total };
+  };
+
+  increase('minecraft:custom', 'minecraft:play_time', 40);
+  increase('minecraft:custom', pick(MOVES), 400 + randomBelow(800));
+  increase('minecraft:custom', 'minecraft:jump', randomBelow(4));
+  increase('minecraft:mined', pick(BLOCKS), randomBelow(4));
+  if (randomBelow(4) === 0) {
+    increase('minecraft:custom', 'minecraft:mob_kills', 1);
+    increase('minecraft:killed', 'minecraft:zombie', 1);
+  }
+  if (randomBelow(10) === 0) {
+    increase('minecraft:custom', 'minecraft:deaths', 1);
+  }
+  sendToAll('player-live', describeLive(player, changes));
+}
+
+function pick(values) {
+  return values[randomBelow(values.length)];
+}
+
+function randomBelow(limit) {
+  return Math.floor(Math.random() * limit);
 }
 
 function greet(response) {

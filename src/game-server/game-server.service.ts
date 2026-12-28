@@ -21,16 +21,20 @@ import {
   PlayerStatsEvent,
 } from './game-server-events';
 import { HiddenPlayersService } from './hidden-players.service';
-import { computeLiveTotals, LiveTotals } from './player-stats-totals';
+import { findLiveChanges, mergeStats } from './player-stats-changes';
+import { computeLiveTotals, MinecraftStats } from './player-stats-totals';
 import { PlayerStatsRecorder } from './player-stats.recorder';
+import { PlayerSnapshot } from './player-stats.store';
 
-/** The last values received for a player. */
-export interface LivePlayer {
-  uuid: string;
-  world: string;
+/** The last values received for a player. Shared with the recorder and the streams: never modified. */
+export interface LivePlayer extends PlayerSnapshot {
   online: boolean;
-  at: Date;
-  totals: LiveTotals;
+}
+
+export interface LivePlayerUpdate {
+  player: LivePlayer;
+  /** The entries to show again, computed once for all the visitors. */
+  changes: MinecraftStats;
 }
 
 /**
@@ -60,7 +64,7 @@ export class GameServerService
   private readonly publicPlayersChanges = new BehaviorSubject<OnlinePlayersDto>(
     this.describePlayers([]),
   );
-  private readonly liveChanges = new Subject<LivePlayer>();
+  private readonly liveChanges = new Subject<LivePlayerUpdate>();
 
   constructor(
     private readonly configService: ConfigService,
@@ -110,8 +114,8 @@ export class GameServerService
   }
 
   /** Each new value of this player from now on. */
-  watchLivePlayer(uuid: string): Observable<LivePlayer> {
-    return this.liveChanges.pipe(filter((player) => player.uuid === uuid));
+  watchLivePlayer(uuid: string): Observable<LivePlayerUpdate> {
+    return this.liveChanges.pipe(filter(({ player }) => player.uuid === uuid));
   }
 
   handleMessage(message: SseMessage) {
@@ -195,46 +199,40 @@ export class GameServerService
   }
 
   private applyStats(event: PlayerStatsEvent) {
-    if (event.ignoredEntries > 0) {
-      this.logProblemOnce('Some statistics are not Minecraft ones: left out');
-    }
+    this.reportIgnoredEntries(event);
     const previous = this.livePlayers.get(event.uuid);
-    const totals = computeLiveTotals(event.stats);
-    // The stream is in order: full statistics are always newer than the live values before them,
-    // even when their date is a little less precise
-    const at = latest(event.at, previous?.at);
-    this.publishLivePlayer({
-      uuid: event.uuid,
-      world: event.world,
-      online: event.online,
-      at,
-      totals,
-    });
-    this.recorder.recordSnapshot({
+    const player: LivePlayer = {
       uuid: event.uuid,
       name: event.name,
       world: event.world,
-      at,
+      online: event.online,
+      at: latest(event.at, previous?.at),
       stats: event.stats,
-      totals,
-    });
+      totals: computeLiveTotals(event.stats),
+    };
+    this.publishLivePlayer(player);
+    this.recorder.recordVisit(player);
   }
 
+  /**
+   * The stream is in order, whatever the dates say: skipping an event would lose its changes.
+   * Changes alone mean nothing without the full statistics of this world, always sent before.
+   */
   private applyLive(event: PlayerLiveEvent) {
     const previous = this.livePlayers.get(event.uuid);
-    const outdated = previous && event.at < previous.at;
-    if (outdated || !this.onlinePlayers.has(event.uuid)) {
+    if (previous?.world !== this.world || !this.onlinePlayers.has(event.uuid)) {
       return;
     }
-    const player = {
-      uuid: event.uuid,
-      world: this.world,
+    this.reportIgnoredEntries(event);
+    const player: LivePlayer = {
+      ...previous,
       online: true,
-      at: event.at,
+      at: latest(event.at, previous.at),
+      stats: mergeStats(previous.stats, event.changes),
       totals: event.totals,
     };
     this.publishLivePlayer(player);
-    this.recorder.recordTotals(player);
+    this.recorder.recordLive(player);
   }
 
   private markOffline(player: LivePlayer, at: Date) {
@@ -249,8 +247,11 @@ export class GameServerService
   }
 
   private publishLivePlayer(player: LivePlayer) {
+    const previous = this.livePlayers.get(player.uuid);
+    const knownStats = previous?.world === player.world ? previous.stats : {};
+    const changes = findLiveChanges(knownStats, player.stats);
     this.livePlayers.set(player.uuid, player);
-    this.liveChanges.next(player);
+    this.liveChanges.next({ player, changes });
   }
 
   private playersChangesFor(viewer: Viewer) {
@@ -290,6 +291,12 @@ export class GameServerService
         joinedAt: player.joinedAt,
       })),
     };
+  }
+
+  private reportIgnoredEntries(event: PlayerStatsEvent | PlayerLiveEvent) {
+    if (event.ignoredEntries > 0) {
+      this.logProblemOnce('Some statistics are not Minecraft ones: left out');
+    }
   }
 
   /** The same problem may come back every two seconds: once per connection is enough. */

@@ -77,8 +77,9 @@ export class PlayerStatsController {
   @ApiOperation({
     summary: 'Statistics of a player on the Minecraft server, live',
     description:
-      'Server-sent events: `stats` (at once if the player is known, then at each new value) and ' +
-      '`ping` every 20 s. Before the first visit of a player, only `ping` is sent.',
+      'Server-sent events: `stats` (at once if the player is known, then at each new value, with ' +
+      'only the entries that changed) and `ping` every 20 s. Before the first visit of a player, ' +
+      'only `ping` is sent.',
   })
   @ApiParam({
     name: 'uuid',

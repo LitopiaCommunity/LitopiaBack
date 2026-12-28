@@ -60,6 +60,9 @@ export interface PlayerLiveEvent {
   uuid: string;
   at: Date;
   totals: LiveTotals;
+  /** Only the entries that changed, with their new totals. Empty before version 2.1 of the mod. */
+  changes: MinecraftStats;
+  ignoredEntries: number;
 }
 
 export type GameServerEvent =
@@ -147,6 +150,8 @@ function readStatsEvent(data: any): PlayerStatsEvent {
 }
 
 function readLive(data: any): PlayerLiveEvent {
+  const { stats: changes = {} } = data;
+  const { stats, ignoredEntries } = readStats(changes);
   return {
     type: 'player-live',
     uuid: readUuid(data.uuid),
@@ -156,6 +161,8 @@ function readLive(data: any): PlayerLiveEvent {
       blocksMined: readCount(data.blocksMined, 'blocksMined'),
       playTimeTicks: readCount(data.playTimeTicks, 'playTimeTicks'),
     },
+    changes: stats,
+    ignoredEntries,
   };
 }
 

@@ -25,12 +25,6 @@ describe('PlayerStatsStore', () => {
     stats: { 'minecraft:mined': { 'minecraft:stone': blocksMined } },
     totals: { distanceCm: 5_000_000_000, blocksMined, playTimeTicks: 1 },
   });
-  const totals = (minute: number, blocksMined: number) => ({
-    uuid,
-    world: 'LitopiaS9',
-    at: date(minute),
-    totals: { distanceCm: 6_000_000_000, blocksMined, playTimeTicks: 2 },
-  });
   const findUser = () =>
     dataSource.getRepository(UserEntity).findOneBy({ discordID: '1' });
 
@@ -86,29 +80,12 @@ describe('PlayerStatsStore', () => {
       'LitopiaS8',
     ]);
     expect((await store.findStats(uuid, 'LitopiaS8')).blocksMined).toBe(1);
-    expect(await store.findLastTotals(uuid)).toMatchObject({
+    expect(await store.findLastStats(uuid)).toMatchObject({
       world: 'LitopiaS9',
       blocksMined: 3,
+      stats: { 'minecraft:mined': { 'minecraft:stone': 3 } },
     });
-    expect(await store.findLastTotals(stranger)).toBeNull();
-  });
-
-  it('live totals replace older values only, and keep the full statistics', async () => {
-    await store.saveSnapshot(snapshot(5, 50));
-
-    await store.saveTotals(totals(4, 40));
-    expect(await store.findStats(uuid, 'LitopiaS9')).toMatchObject({
-      blocksMined: 50,
-      lastSeenAt: date(5),
-    });
-
-    await store.saveTotals(totals(6, 60));
-    expect(await store.findStats(uuid, 'LitopiaS9')).toMatchObject({
-      blocksMined: 60,
-      distanceCm: 6_000_000_000,
-      stats: { 'minecraft:mined': { 'minecraft:stone': 50 } },
-      lastSeenAt: date(6),
-    });
+    expect(await store.findLastStats(stranger)).toBeNull();
   });
 
   describe('with an account', () => {

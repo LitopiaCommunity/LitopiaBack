@@ -9,7 +9,8 @@ import { LivePlayerStatsDto } from './dto/live-player-stats.dto';
 import { PlayerStatsDto } from './dto/player-stats.dto';
 import { GameServerService, LivePlayer } from './game-server.service';
 import { HiddenPlayersService } from './hidden-players.service';
-import { computeSummary } from './player-stats-totals';
+import { findLiveChanges } from './player-stats-changes';
+import { computeSummary, MinecraftStats } from './player-stats-totals';
 import { PlayerStatsStore } from './player-stats.store';
 import { PlayerWorldStatsEntity } from './player-world-stats.entity';
 
@@ -41,7 +42,7 @@ export class PlayerStatsService {
   }
 
   /**
-   * The last known values, if any, then each new one.
+   * The last known values, if any, then each new one with only the entries that changed.
    * Throws before the stream opens when the visitor may not see this player, and ends the stream
    * if the account becomes hidden later: the browser then comes back and gets the 404.
    * The database is only read here, once, never for each new value.
@@ -53,14 +54,19 @@ export class PlayerStatsService {
     await this.checkVisible(uuid, viewer);
     const saved = this.gameServer.getLivePlayer(uuid)
       ? null
-      : await this.store.findLastTotals(uuid);
+      : await this.store.findLastStats(uuid);
 
     const stats = defer(() => {
-      const changes = this.gameServer.watchLivePlayer(uuid);
+      const updates = this.gameServer
+        .watchLivePlayer(uuid)
+        .pipe(map(({ player, changes }) => toLiveStats(player, changes)));
       const current =
         this.gameServer.getLivePlayer(uuid) ?? (saved && toLivePlayer(saved));
-      const values = current ? changes.pipe(startWith(current)) : changes;
-      return values.pipe(map(toLiveStats));
+      if (!current) {
+        return updates;
+      }
+      const everything = findLiveChanges({}, current.stats);
+      return updates.pipe(startWith(toLiveStats(current, everything)));
     });
     return canSeeHiddenAccounts(viewer)
       ? stats
@@ -98,6 +104,7 @@ function toPlayerStats(
     player?.world === saved.world && player.at >= saved.lastSeenAt
       ? player
       : null;
+  const stats = live?.stats ?? saved.stats;
   return {
     minecraftUUID: saved.minecraftUUID,
     minecraftNickname: saved.minecraftNickname,
@@ -106,17 +113,19 @@ function toPlayerStats(
     online: player?.online ?? false,
     lastSeenAt: live?.at ?? saved.lastSeenAt,
     updatedAt: live && live.at > saved.updatedAt ? live.at : saved.updatedAt,
-    summary: computeSummary(saved.stats, live?.totals ?? saved),
-    stats: saved.stats,
+    summary: computeSummary(stats, live?.totals ?? saved),
+    stats,
   };
 }
 
 function toLivePlayer(saved: PlayerWorldStatsEntity): LivePlayer {
   return {
     uuid: saved.minecraftUUID,
+    name: saved.minecraftNickname,
     world: saved.world,
     online: false,
     at: saved.lastSeenAt,
+    stats: saved.stats,
     totals: {
       distanceCm: saved.distanceCm,
       blocksMined: saved.blocksMined,
@@ -125,11 +134,16 @@ function toLivePlayer(saved: PlayerWorldStatsEntity): LivePlayer {
   };
 }
 
-function toLiveStats(player: LivePlayer): LivePlayerStatsDto {
+function toLiveStats(
+  player: LivePlayer,
+  changes: MinecraftStats,
+): LivePlayerStatsDto {
   return {
     minecraftUUID: player.uuid,
+    world: player.world,
     online: player.online,
     at: player.at,
-    ...player.totals,
+    ...computeSummary(player.stats, player.totals),
+    stats: changes,
   };
 }

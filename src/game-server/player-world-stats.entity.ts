@@ -27,11 +27,11 @@ export class PlayerWorldStatsEntity {
   @Column('varchar', { length: MAX_NICKNAME_LENGTH })
   minecraftNickname: string;
 
-  /** Everything Minecraft counts, as of the last time the player joined or left. */
+  /** Everything Minecraft counts. Written again at most once a minute while the player is there. */
   @Column('jsonb')
   stats: MinecraftStats;
 
-  /** The three totals below also follow the live values: they may be ahead of `stats`. */
+  /** Before version 2.1 of the mod, only the three totals below are live: they may be ahead of `stats`. */
   @Column('bigint', { transformer: bigintAsNumber })
   distanceCm: number;
 

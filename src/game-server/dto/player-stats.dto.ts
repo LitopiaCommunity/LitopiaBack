@@ -29,7 +29,7 @@ export class PlayerStatsDto {
 
   @ApiProperty({
     type: StatsSummaryDto,
-    description: 'The totals are live while the player is connected',
+    description: 'Live while the player is connected',
   })
   summary: StatsSummaryDto;
 
@@ -40,7 +40,7 @@ export class PlayerStatsDto {
       additionalProperties: { type: 'integer' },
     },
     description:
-      'Every Minecraft statistic (type, then identifier), as of the last time the player joined or left',
+      'Every Minecraft statistic (type, then identifier), live while the player is connected',
     example: { 'minecraft:mined': { 'minecraft:stone': 12 } },
   })
   stats: MinecraftStats;

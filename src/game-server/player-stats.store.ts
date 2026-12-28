@@ -16,14 +16,6 @@ export interface PlayerSnapshot {
   totals: LiveTotals;
 }
 
-/** Only the live totals of a player in a world, at a given time. */
-export interface PlayerTotals {
-  uuid: string;
-  world: string;
-  at: Date;
-  totals: LiveTotals;
-}
-
 /** Everything the game server connection reads and writes in the database. */
 @Injectable()
 export class PlayerStatsStore {
@@ -61,18 +53,6 @@ export class PlayerStatsStore {
     );
   }
 
-  /** Updates the totals only, unless the row holds newer values. */
-  async saveTotals({ uuid, world, at, totals }: PlayerTotals): Promise<void> {
-    await this.statsRepository
-      .createQueryBuilder()
-      .update()
-      .set({ ...totals, lastSeenAt: at, updatedAt: () => 'now()' })
-      .where('"minecraftUUID" = :uuid', { uuid })
-      .andWhere('"world" = :world', { world })
-      .andWhere('"lastSeenAt" < :at', { at })
-      .execute();
-  }
-
   /**
    * Moves the last activity of the player's account forward, never back. No account: nothing to do.
    * `updatedAt` gets the date of the activity and not the time of this query: the scheduler reads
@@ -105,17 +85,9 @@ export class PlayerStatsStore {
     return this.statsRepository.findOneBy({ minecraftUUID: uuid, world });
   }
 
-  /** The most recent totals of the player, whatever the world, without the full statistics. */
-  findLastTotals(uuid: string): Promise<PlayerWorldStatsEntity | null> {
+  /** The most recent statistics of the player, whatever the world. */
+  findLastStats(uuid: string): Promise<PlayerWorldStatsEntity | null> {
     return this.statsRepository.findOne({
-      select: {
-        minecraftUUID: true,
-        world: true,
-        distanceCm: true,
-        blocksMined: true,
-        playTimeTicks: true,
-        lastSeenAt: true,
-      },
       where: { minecraftUUID: uuid },
       order: { lastSeenAt: 'DESC' },
     });

@@ -1,10 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { PlayerStatsRecorder } from './player-stats.recorder';
-import {
-  PlayerSnapshot,
-  PlayerStatsStore,
-  PlayerTotals,
-} from './player-stats.store';
+import { PlayerSnapshot, PlayerStatsStore } from './player-stats.store';
 
 describe('PlayerStatsRecorder', () => {
   let written: string[];
@@ -18,19 +14,18 @@ describe('PlayerStatsRecorder', () => {
     }
     written.push(label);
   };
-  const label = (value: PlayerSnapshot | PlayerTotals) =>
-    `${value.uuid} ${value.totals.blocksMined}`;
 
-  const totals = (uuid: string, blocksMined: number): PlayerTotals => ({
+  const snapshot = (
+    uuid: string,
+    blocksMined: number,
+    world = 'w',
+  ): PlayerSnapshot => ({
     uuid,
-    world: 'w',
-    at: new Date(),
-    totals: { distanceCm: 0, blocksMined, playTimeTicks: 0 },
-  });
-  const snapshot = (uuid: string, blocksMined: number): PlayerSnapshot => ({
-    ...totals(uuid, blocksMined),
     name: uuid,
+    world,
+    at: new Date(blocksMined),
     stats: {},
+    totals: { distanceCm: 0, blocksMined, playTimeTicks: 0 },
   });
 
   beforeEach(() => {
@@ -38,9 +33,10 @@ describe('PlayerStatsRecorder', () => {
     written = [];
     databaseDown = false;
     recorder = new PlayerStatsRecorder({
-      saveSnapshot: (value: PlayerSnapshot) => write(`full ${label(value)}`),
-      saveTotals: (value: PlayerTotals) => write(`totals ${label(value)}`),
-      recordActivity: (uuid: string) => write(`activity ${uuid}`),
+      saveSnapshot: ({ uuid, world, totals }: PlayerSnapshot) =>
+        write(`${world} ${uuid} ${totals.blocksMined}`),
+      recordActivity: (uuid: string, at: Date) =>
+        write(`activity ${uuid} ${at.getTime()}`),
     } as unknown as PlayerStatsStore);
   });
 
@@ -48,54 +44,60 @@ describe('PlayerStatsRecorder', () => {
     jest.restoreAllMocks();
   });
 
-  it('writes the live totals once per flush, with the last value', async () => {
-    recorder.recordTotals(totals('a', 1));
-    recorder.recordTotals(totals('a', 2));
-    recorder.recordTotals(totals('b', 7));
-    recorder.recordTotals(totals('a', 3));
+  it('writes the live values once per flush, the last ones, without any activity', async () => {
+    recorder.recordLive(snapshot('a', 1));
+    recorder.recordLive(snapshot('a', 2));
+    recorder.recordLive(snapshot('b', 7));
+    recorder.recordLive(snapshot('a', 3));
     expect(written).toEqual([]);
 
     await recorder.flush();
     await recorder.flush();
 
-    expect(written).toEqual(['totals a 3', 'totals b 7']);
+    expect(written).toEqual(['w a 3', 'w b 7']);
   });
 
-  it('writes full statistics at once and drops the older totals', async () => {
-    recorder.recordTotals(totals('a', 1));
-    recorder.recordSnapshot(snapshot('a', 2));
+  it('writes a visit at once, and lets the other players wait', async () => {
+    recorder.recordLive(snapshot('a', 1));
+    recorder.recordLive(snapshot('b', 7));
+    recorder.recordVisit(snapshot('a', 2));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(written).toEqual(['full a 2', 'activity a']);
+    expect(written).toEqual(['w a 2', 'activity a 2']);
 
     await recorder.flush();
-    expect(written).toHaveLength(2);
+    expect(written.slice(2)).toEqual(['w b 7']);
   });
 
-  it('keeps what could not be written for the next flush', async () => {
+  it('keeps the values of each world', async () => {
+    recorder.recordLive(snapshot('a', 5, 'old'));
+    recorder.recordLive(snapshot('a', 1, 'new'));
+
+    await recorder.flush();
+
+    expect(written).toEqual(['old a 5', 'new a 1']);
+  });
+
+  it('keeps what could not be written, with the activity of the visit', async () => {
     databaseDown = true;
-    recorder.recordSnapshot(snapshot('a', 1));
-    recorder.recordTotals(totals('a', 2));
-    recorder.recordTotals(totals('b', 5));
+    recorder.recordVisit(snapshot('a', 1));
+    await recorder.flush();
+    recorder.recordLive(snapshot('a', 2));
+    recorder.recordLive(snapshot('b', 5));
     await recorder.flush();
     expect(written).toEqual([]);
 
     databaseDown = false;
     await recorder.flush();
+    await recorder.flush();
 
-    // Full statistics first: they are older than the totals of the same player
-    expect(written).toEqual([
-      'full a 1',
-      'activity a',
-      'totals a 2',
-      'totals b 5',
-    ]);
+    expect(written).toEqual(['w a 2', 'activity a 1', 'w b 5']);
   });
 
   it('writes what is waiting when the API stops', async () => {
-    recorder.recordTotals(totals('a', 4));
+    recorder.recordLive(snapshot('a', 4));
 
     await recorder.onModuleDestroy();
 
-    expect(written).toEqual(['totals a 4']);
+    expect(written).toEqual(['w a 4']);
   });
 });

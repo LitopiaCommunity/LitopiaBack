@@ -42,7 +42,7 @@ export function computeLiveTotals(stats: MinecraftStats): LiveTotals {
   };
 }
 
-/** `totals` may be more recent than `stats`, which are only sent when a player joins or leaves. */
+/** `totals` may be more recent than `stats`: before version 2.1, the mod only sends them live. */
 export function computeSummary(
   stats: MinecraftStats,
   totals: LiveTotals,
