@@ -65,6 +65,7 @@ Toutes les variables sont dans [`.env.exemple`](.env.exemple). Celles qui demand
 | `PRODUCTION` | non | `true` en production. Seuls `true`, `1`, `yes`, `on` comptent comme vrai. |
 | `SESSION_SECRET` | **oui en production** | Signe le cookie de session. Au moins 32 caractères (`openssl rand -base64 48`). Absent ou trop court en production : l'API refuse de démarrer. Le changer déconnecte tout le monde. |
 | `JWT_PRIVATE_KEY` | non | Clé qui signe les jetons pour les autres API (voir plus bas). Absente en production : `/api/auth/token` et `/api/.well-known/jwks.json` répondent 503, le reste fonctionne. Hors production : clé jetable. |
+| `GAME_SERVER_URL`, `GAME_SERVER_TOKEN` | non | Flux du serveur Minecraft (voir plus bas). L'une des deux vide : fonction éteinte, l'API répond `serverOnline: false`. |
 | `JWT_ISSUER` | non | `iss` des jetons ; `https://litopia.fr` par défaut. |
 
 ### Sessions
@@ -74,6 +75,31 @@ redémarrages) et durent 30 jours. Le cookie est `HttpOnly`, `SameSite=Strict` e
 production, `Secure`. TLS se termine au proxy (Traefik) : l'API fait confiance à un proxy
 (`trust proxy` = 1) pour savoir que la requête d'origine était en HTTPS ; sans proxy qui envoie
 `X-Forwarded-Proto: https`, aucun cookie n'est posé en production.
+
+## Serveur Minecraft : joueurs connectés et statistiques
+
+Le mod LitopiaFabricPlugin expose un flux d'évènements (SSE) ; l'API s'y connecte
+(`GAME_SERVER_URL` + `/events`, jeton `GAME_SERVER_TOKEN`) et se reconnecte seule. Le code est dans
+`src/game-server`.
+
+- À l'arrivée et au départ d'un joueur, toutes ses statistiques sont enregistrées dans
+  `player_world_stats` (une ligne par joueur et par monde) et `lastActivity` de son compte avance.
+- Entre les deux, distance, blocs cassés et temps de jeu arrivent en direct ; ils sont écrits en
+  base une fois par minute au plus.
+
+| Route publique | Contenu |
+| --- | --- |
+| `GET /api/game-server/players` | Nombre et liste des joueurs connectés |
+| `GET /api/game-server/players/stream` | La même chose en direct (SSE, évènement `players`) |
+| `GET /api/minecraft-users/:uuid/stats` | Statistiques d'un joueur (`?world=` pour une autre saison) |
+| `GET /api/minecraft-users/:uuid/stats/stream` | Ses totaux en direct (SSE, évènement `stats`) |
+
+Les comptes masqués (`HIDDEN_ROLES`) ne sont visibles que de l'équipe. Pour les autres visiteurs,
+leurs statistiques répondent 404 et ils ne sont ni listés ni comptés parmi les joueurs connectés. Un
+changement de rôle est pris en compte dans la minute, y compris sur les flux déjà ouverts.
+
+Sans Minecraft : mettre `GAME_SERVER_URL=http://127.0.0.1:8110` et un `GAME_SERVER_TOKEN` quelconque
+dans `.env`, puis lancer `node --env-file=.env tools/faux-serveur-de-jeu.mjs` (deux joueurs inventés).
 
 ## Jetons pour les autres API Litopia
 

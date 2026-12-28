@@ -1,0 +1,324 @@
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { BehaviorSubject, filter, Observable, Subject } from 'rxjs';
+import { isDeepStrictEqual } from 'util';
+import { canSeeHiddenAccounts, Viewer } from '../models/users/user-visibility';
+import { GameServerClient } from './client/game-server-client';
+import { SseMessage } from './client/sse-parser';
+import { OnlinePlayersDto } from './dto/online-players.dto';
+import {
+  HelloEvent,
+  OnlinePlayer,
+  parseGameServerEvent,
+  PlayerJoinEvent,
+  PlayerLeaveEvent,
+  PlayerLiveEvent,
+  PlayerStatsEvent,
+} from './game-server-events';
+import { HiddenPlayersService } from './hidden-players.service';
+import { computeLiveTotals, LiveTotals } from './player-stats-totals';
+import { PlayerStatsRecorder } from './player-stats.recorder';
+
+/** The last values received for a player. */
+export interface LivePlayer {
+  uuid: string;
+  world: string;
+  online: boolean;
+  at: Date;
+  totals: LiveTotals;
+}
+
+/**
+ * What happens on the Minecraft server right now: listens to its event stream, keeps who is
+ * connected and their last values in memory, and gives them to the recorder.
+ */
+@Injectable()
+export class GameServerService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
+  private readonly logger = new Logger(GameServerService.name);
+  private client: GameServerClient | null = null;
+
+  private connected = false;
+  private world = '';
+  private maxPlayers: number | null = null;
+  private readonly onlinePlayers = new Map<string, OnlinePlayer>();
+  /** Every player seen since the API started, connected or not. */
+  private readonly livePlayers = new Map<string, LivePlayer>();
+  private loggedProblems = new Set<string>();
+
+  /** Everyone, for the staff. */
+  private readonly playersChanges = new BehaviorSubject<OnlinePlayersDto>(
+    this.describePlayers([]),
+  );
+  /** Without the hidden accounts, neither listed nor counted. */
+  private readonly publicPlayersChanges = new BehaviorSubject<OnlinePlayersDto>(
+    this.describePlayers([]),
+  );
+  private readonly liveChanges = new Subject<LivePlayer>();
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly recorder: PlayerStatsRecorder,
+    private readonly hiddenPlayers: HiddenPlayersService,
+  ) {
+    this.hiddenPlayers
+      .watchChanges()
+      .subscribe(() => this.publishPublicPlayers());
+  }
+
+  onApplicationBootstrap() {
+    const eventsUrl = readEventsUrl(
+      this.configService.get<string>('GAME_SERVER_URL'),
+    );
+    const token = this.configService.get<string>('GAME_SERVER_TOKEN')?.trim();
+    if (!eventsUrl || !isToken(token)) {
+      this.logger.warn(
+        'Minecraft server not followed: GAME_SERVER_URL or GAME_SERVER_TOKEN is missing or invalid',
+      );
+      return;
+    }
+    this.client = new GameServerClient({
+      eventsUrl,
+      token,
+      onMessage: (message) => this.handleMessage(message),
+      onDisconnected: () => this.handleDisconnection(),
+    });
+    this.client.start();
+  }
+
+  async onModuleDestroy() {
+    await this.client?.stop();
+  }
+
+  getPlayers(viewer?: Viewer): OnlinePlayersDto {
+    return this.playersChangesFor(viewer).value;
+  }
+
+  /** The current list, then each change. */
+  watchPlayers(viewer: Viewer): Observable<OnlinePlayersDto> {
+    return this.playersChangesFor(viewer).asObservable();
+  }
+
+  getLivePlayer(uuid: string): LivePlayer | undefined {
+    return this.livePlayers.get(uuid);
+  }
+
+  /** Each new value of this player from now on. */
+  watchLivePlayer(uuid: string): Observable<LivePlayer> {
+    return this.liveChanges.pipe(filter((player) => player.uuid === uuid));
+  }
+
+  handleMessage(message: SseMessage) {
+    try {
+      this.applyMessage(message);
+    } catch (error) {
+      this.logProblemOnce(
+        `Event "${message.event.slice(0, 50)}" of the game server ignored: ${
+          error.message
+        }`,
+      );
+    }
+  }
+
+  handleDisconnection() {
+    if (!this.connected) {
+      return;
+    }
+    this.connected = false;
+    this.onlinePlayers.clear();
+    this.publishPlayers();
+    for (const player of this.livePlayers.values()) {
+      this.markOffline(player, player.at);
+    }
+  }
+
+  private applyMessage(message: SseMessage) {
+    const event = parseGameServerEvent(message);
+    if (!event) {
+      return;
+    }
+    if (event.type === 'hello') {
+      this.applyHello(event);
+      return;
+    }
+    if (!this.connected) {
+      throw new Error('received before a valid "hello"');
+    }
+    switch (event.type) {
+      case 'player-join':
+        return this.applyJoin(event);
+      case 'player-stats':
+        return this.applyStats(event);
+      case 'player-live':
+        return this.applyLive(event);
+      case 'player-leave':
+        return this.applyLeave(event);
+    }
+  }
+
+  private applyHello(event: HelloEvent) {
+    this.loggedProblems = new Set();
+    this.connected = true;
+    this.world = event.world;
+    this.maxPlayers = event.maxPlayers;
+    this.onlinePlayers.clear();
+    for (const player of event.players) {
+      this.onlinePlayers.set(player.uuid, player);
+    }
+    this.publishPlayers();
+  }
+
+  private applyJoin(event: PlayerJoinEvent) {
+    this.maxPlayers = event.maxPlayers;
+    this.onlinePlayers.set(event.uuid, {
+      uuid: event.uuid,
+      name: event.name,
+      joinedAt: event.at,
+    });
+    this.publishPlayers();
+  }
+
+  private applyLeave(event: PlayerLeaveEvent) {
+    this.maxPlayers = event.maxPlayers;
+    this.onlinePlayers.delete(event.uuid);
+    this.publishPlayers();
+    const player = this.livePlayers.get(event.uuid);
+    if (player) {
+      this.markOffline(player, event.at);
+    }
+  }
+
+  private applyStats(event: PlayerStatsEvent) {
+    if (event.ignoredEntries > 0) {
+      this.logProblemOnce('Some statistics are not Minecraft ones: left out');
+    }
+    const previous = this.livePlayers.get(event.uuid);
+    const totals = computeLiveTotals(event.stats);
+    // The stream is in order: full statistics are always newer than the live values before them,
+    // even when their date is a little less precise
+    const at = latest(event.at, previous?.at);
+    this.publishLivePlayer({
+      uuid: event.uuid,
+      world: event.world,
+      online: event.online,
+      at,
+      totals,
+    });
+    this.recorder.recordSnapshot({
+      uuid: event.uuid,
+      name: event.name,
+      world: event.world,
+      at,
+      stats: event.stats,
+      totals,
+    });
+  }
+
+  private applyLive(event: PlayerLiveEvent) {
+    const previous = this.livePlayers.get(event.uuid);
+    const outdated = previous && event.at < previous.at;
+    if (outdated || !this.onlinePlayers.has(event.uuid)) {
+      return;
+    }
+    const player = {
+      uuid: event.uuid,
+      world: this.world,
+      online: true,
+      at: event.at,
+      totals: event.totals,
+    };
+    this.publishLivePlayer(player);
+    this.recorder.recordTotals(player);
+  }
+
+  private markOffline(player: LivePlayer, at: Date) {
+    if (!player.online) {
+      return;
+    }
+    this.publishLivePlayer({
+      ...player,
+      online: false,
+      at: latest(at, player.at),
+    });
+  }
+
+  private publishLivePlayer(player: LivePlayer) {
+    this.livePlayers.set(player.uuid, player);
+    this.liveChanges.next(player);
+  }
+
+  private playersChangesFor(viewer: Viewer) {
+    return canSeeHiddenAccounts(viewer)
+      ? this.playersChanges
+      : this.publicPlayersChanges;
+  }
+
+  private publishPlayers() {
+    const players = [...this.onlinePlayers.values()];
+    this.playersChanges.next(this.describePlayers(players));
+    this.publishPublicPlayers();
+  }
+
+  /** Nothing is sent when only a hidden player came or left. */
+  private publishPublicPlayers() {
+    const players = [...this.onlinePlayers.values()].filter(
+      (player) => !this.hiddenPlayers.isHidden(player.uuid),
+    );
+    const previous = this.publicPlayersChanges.value;
+    const current = this.describePlayers(players);
+    const { updatedAt } = previous;
+    if (!isDeepStrictEqual({ ...current, updatedAt }, previous)) {
+      this.publicPlayersChanges.next(current);
+    }
+  }
+
+  private describePlayers(players: OnlinePlayer[]): OnlinePlayersDto {
+    return {
+      serverOnline: this.connected,
+      online: players.length,
+      max: this.maxPlayers,
+      updatedAt: new Date(),
+      players: players.map((player) => ({
+        minecraftUUID: player.uuid,
+        minecraftNickname: player.name,
+        joinedAt: player.joinedAt,
+      })),
+    };
+  }
+
+  /** The same problem may come back every two seconds: once per connection is enough. */
+  private logProblemOnce(problem: string) {
+    if (this.loggedProblems.has(problem)) {
+      return;
+    }
+    this.loggedProblems.add(problem);
+    this.logger.warn(problem);
+  }
+}
+
+function latest(date: Date, other: Date | undefined): Date {
+  return other && other > date ? other : date;
+}
+
+/** `<GAME_SERVER_URL>/events`, or null when the variable is empty or is not an HTTP address. */
+function readEventsUrl(baseUrl: string | undefined): string | null {
+  try {
+    const url = new URL(baseUrl?.trim());
+    const usable = /^https?:$/.test(url.protocol) && !url.username;
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/events`;
+    return usable ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Other characters are refused in a header, with an error that shows the whole value. */
+function isToken(token: string | undefined): token is string {
+  return /^[\x21-\x7e]+$/.test(token ?? '');
+}

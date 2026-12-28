@@ -27,9 +27,11 @@ describe('migrations', () => {
     expect(ran.map((migration) => migration.name)).toEqual([
       'InitSchema1770854400000',
       'SessionStore1797811200000',
+      'PlayerWorldStats1798416000000',
     ]);
     expect(await tables(dataSource)).toEqual([
       'minecraft_user_entity',
+      'player_world_stats',
       'sessions',
       'typeorm_migrations',
       'user_entity',
@@ -46,7 +48,7 @@ describe('migrations', () => {
 
     const ran = await dataSource.runMigrations();
 
-    expect(ran).toHaveLength(2);
+    expect(ran).toHaveLength(3);
     const users = await dataSource.query(
       `SELECT "discordNickname" FROM "user_entity"`,
     );
