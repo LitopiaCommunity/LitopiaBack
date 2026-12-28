@@ -4,7 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserEntity } from '../models/users/user.entity';
 import { GameServerController } from './game-server.controller';
 import { GameServerService } from './game-server.service';
-import { HiddenPlayersService } from './hidden-players.service';
+import { PlayerAccountsService } from './player-accounts.service';
 import { PlayerStatsController } from './player-stats.controller';
 import { PlayerStatsRecorder } from './player-stats.recorder';
 import { PlayerStatsService } from './player-stats.service';
@@ -19,7 +19,7 @@ import { PublicStreamsService } from './public-streams.service';
   ],
   providers: [
     GameServerService,
-    HiddenPlayersService,
+    PlayerAccountsService,
     PlayerStatsRecorder,
     PlayerStatsService,
     PlayerStatsStore,

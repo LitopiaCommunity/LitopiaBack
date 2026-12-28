@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserEntity, UserRole } from '../models/users/user.entity';
-import { HIDDEN_ROLES } from '../models/users/user-visibility';
 import { LiveTotals, MinecraftStats } from './player-stats-totals';
 import { PlayerWorldStatsEntity } from './player-world-stats.entity';
 
@@ -14,6 +13,12 @@ export interface PlayerSnapshot {
   at: Date;
   stats: MinecraftStats;
   totals: LiveTotals;
+}
+
+/** The account of the site linked to a player. */
+export interface PlayerAccount {
+  uuid: string;
+  role: UserRole;
 }
 
 /** Everything the game server connection reads and writes in the database. */
@@ -102,14 +107,13 @@ export class PlayerStatsStore {
     return user?.role ?? null;
   }
 
-  /** The players linked to an account that only the staff may see. */
-  async findHiddenPlayers(): Promise<string[]> {
-    const rows = await this.usersRepository
+  /** Every account linked to a player, hidden ones included. */
+  findAccounts(): Promise<PlayerAccount[]> {
+    return this.usersRepository
       .createQueryBuilder('user')
       .select('user.minecraftUser', 'uuid')
-      .where('user.role IN (:...roles)', { roles: HIDDEN_ROLES })
-      .andWhere('user.minecraftUser IS NOT NULL')
-      .getRawMany<{ uuid: string }>();
-    return rows.map((row) => row.uuid);
+      .addSelect('user.role', 'role')
+      .where('user.minecraftUser IS NOT NULL')
+      .getRawMany<PlayerAccount>();
   }
 }

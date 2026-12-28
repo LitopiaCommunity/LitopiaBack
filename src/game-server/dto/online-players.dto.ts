@@ -9,6 +9,12 @@ export class OnlinePlayerDto {
 
   @ApiProperty()
   joinedAt: Date;
+
+  @ApiProperty({
+    description:
+      'True for a player without an account on the site. Up to one minute late after the account is created',
+  })
+  guest: boolean;
 }
 
 export class OnlinePlayersDto {

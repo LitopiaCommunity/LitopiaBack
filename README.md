@@ -103,6 +103,11 @@ Les comptes masqués (`HIDDEN_ROLES`) ne sont visibles que de l'équipe. Pour le
 leurs statistiques répondent 404 et ils ne sont ni listés ni comptés parmi les joueurs connectés. Un
 changement de rôle est pris en compte dans la minute, y compris sur les flux déjà ouverts.
 
+Chaque joueur connecté porte `guest` : `true` s'il n'a aucun compte sur le site (un invité). Un compte
+masqué n'est pas un invité. Les comptes sont lus une fois par minute et gardés en mémoire, sans requête
+par joueur ni par visiteur : un compte créé pendant la partie est donc pris en compte dans la minute.
+Tant que cette liste n'a pas pu être lue, `guest` vaut `false` ; ensuite, la dernière liste lue sert.
+
 Sans Minecraft : mettre `GAME_SERVER_URL=http://127.0.0.1:8110` et un `GAME_SERVER_TOKEN` quelconque
 dans `.env`, puis lancer `node --env-file=.env tools/faux-serveur-de-jeu.mjs` (deux joueurs inventés).
 

@@ -18,7 +18,7 @@ import { createTestDataSource } from '../testing/test-database';
 import { SseMessage, SseParser } from './client/sse-parser';
 import { GameServerModule } from './game-server.module';
 import { GameServerService } from './game-server.service';
-import { HiddenPlayersService } from './hidden-players.service';
+import { PlayerAccountsService } from './player-accounts.service';
 import * as statsChanges from './player-stats-changes';
 import { PlayerStatsRecorder } from './player-stats.recorder';
 import { PlayerStatsStore } from './player-stats.store';
@@ -175,7 +175,7 @@ describe('game server', () => {
   };
   const statsPath = (uuid: string) => `/api/minecraft-users/${uuid}/stats`;
   const isSaved = async (uuid: string) =>
-    (await getJson(statsPath(uuid))).status === 200;
+    (await app.get(PlayerStatsStore).findWorlds(uuid)).length > 0;
   const addAccount = async (
     discordID: string,
     uuid: string,
@@ -273,6 +273,7 @@ describe('game server', () => {
             minecraftUUID: STRANGER,
             minecraftNickname: 'Alix',
             joinedAt: expect.any(String),
+            guest: true,
           },
         ],
       });
@@ -725,7 +726,7 @@ describe('game server', () => {
       await waitFor(() => staff.messages.length === 1);
 
       await setRole('1', UserRole.BAN);
-      await app.get(HiddenPlayersService).refresh();
+      await app.get(PlayerAccountsService).refresh();
       sendLive(MEMBER, 77);
 
       await waitFor(() => visitor.closed);
@@ -737,7 +738,7 @@ describe('game server', () => {
       await getJson(streamPath).expect(404);
 
       await setRole('1', UserRole.LITOPIEN);
-      await app.get(HiddenPlayersService).refresh();
+      await app.get(PlayerAccountsService).refresh();
       await waitFor(() => players.messages.length === 3);
       expect(uuids(players.values[2])).toEqual([MEMBER]);
     });
@@ -747,13 +748,126 @@ describe('game server', () => {
       gameServer.onSubscribe = () => hello([BANNED]);
       await startConnected();
       jest
-        .spyOn(app.get(PlayerStatsStore), 'findHiddenPlayers')
+        .spyOn(app.get(PlayerStatsStore), 'findAccounts')
         .mockRejectedValue(new Error('database down'));
 
-      await app.get(HiddenPlayersService).refresh();
+      await app.get(PlayerAccountsService).refresh();
 
       const { body } = await getJson(playersPath).expect(200);
       expect(body).toMatchObject({ serverOnline: true, online: 0 });
+    });
+  });
+
+  describe('guests among the connected players', () => {
+    const STAFF_HEADERS = { 'x-test-role': UserRole.LITOGOD };
+    const playersPath = '/api/game-server/players';
+    const guests = (list: any) =>
+      Object.fromEntries(
+        list.players.map((player) => [player.minecraftUUID, player.guest]),
+      );
+
+    it('are the players without an account, hidden ones included', async () => {
+      await addAccount('1', MEMBER, UserRole.LITOPIEN);
+      await addAccount('3', BANNED, UserRole.BAN);
+      gameServer.onSubscribe = () => hello([MEMBER, STRANGER, BANNED]);
+      await startConnected();
+
+      const visitor = await getJson(playersPath).expect(200);
+      const staff = await getJson(playersPath).set(STAFF_HEADERS).expect(200);
+
+      expect(guests(visitor.body)).toEqual({
+        [MEMBER]: false,
+        [STRANGER]: true,
+      });
+      expect(guests(staff.body)).toEqual({
+        [MEMBER]: false,
+        [STRANGER]: true,
+        [BANNED]: false,
+      });
+    });
+
+    it('are no longer guests once their account is created', async () => {
+      gameServer.onSubscribe = () => hello([STRANGER]);
+      await startConnected();
+      const visitor = await openStream(`${playersPath}/stream`);
+      const staff = await openStream(`${playersPath}/stream`, STAFF_HEADERS);
+      await waitFor(() => visitor.messages.length === 1);
+      await waitFor(() => staff.messages.length === 1);
+
+      await addAccount('2', STRANGER, UserRole.CANDIDATE);
+      await app.get(PlayerAccountsService).refresh();
+      await waitFor(() => visitor.messages.length === 2);
+      await waitFor(() => staff.messages.length === 2);
+
+      for (const { values } of [visitor, staff]) {
+        expect(guests(values[0])).toEqual({ [STRANGER]: true });
+        expect(guests(values[1])).toEqual({ [STRANGER]: false });
+        expect(values[1].players[0].joinedAt).toBe(
+          values[0].players[0].joinedAt,
+        );
+      }
+    });
+
+    it('are announced again only when something changes', async () => {
+      await addAccount('1', MEMBER, UserRole.LITOPIEN);
+      gameServer.onSubscribe = () => hello([MEMBER, STRANGER]);
+      await startConnected();
+      const staff = await openStream(`${playersPath}/stream`, STAFF_HEADERS);
+      await waitFor(() => staff.messages.length === 1);
+
+      // The account of someone who is not playing
+      await addAccount('3', BANNED, UserRole.LITOPIEN);
+      await app.get(PlayerAccountsService).refresh();
+      sendLeave(MEMBER);
+      await waitFor(() => staff.messages.length === 2);
+
+      expect(guests(staff.values[1])).toEqual({ [STRANGER]: true });
+    });
+
+    it('are unknown until the accounts have been read', async () => {
+      const findAccounts = jest
+        .spyOn(PlayerStatsStore.prototype, 'findAccounts')
+        .mockRejectedValue(new Error('database down'));
+      gameServer.onSubscribe = () => hello([STRANGER]);
+      await startConnected();
+
+      const visitor = await getJson(playersPath).expect(200);
+      const before = await getJson(playersPath).set(STAFF_HEADERS).expect(200);
+      findAccounts.mockRestore();
+      await app.get(PlayerAccountsService).refresh();
+      const after = await getJson(playersPath).expect(200);
+
+      expect(visitor.body).toMatchObject({ online: 0, players: [] });
+      expect(guests(before.body)).toEqual({ [STRANGER]: false });
+      expect(guests(after.body)).toEqual({ [STRANGER]: true });
+    });
+
+    it('stay guests when the database can no longer be read', async () => {
+      gameServer.onSubscribe = () => hello([STRANGER]);
+      await startConnected();
+      jest
+        .spyOn(app.get(PlayerStatsStore), 'findAccounts')
+        .mockRejectedValue(new Error('database down'));
+
+      await app.get(PlayerAccountsService).refresh();
+
+      const { body } = await getJson(playersPath).expect(200);
+      expect(guests(body)).toEqual({ [STRANGER]: true });
+    });
+
+    it('cost no query when they come and go, whatever the audience', async () => {
+      await startConnected();
+      const visitors = await Promise.all(
+        Array.from({ length: 20 }, () => openStream(`${playersPath}/stream`)),
+      );
+      await waitFor(() => visitors.every((v) => v.messages.length === 1));
+
+      const createQueryRunner = jest.spyOn(dataSource, 'createQueryRunner');
+      sendJoin(STRANGER);
+      sendLeave(STRANGER);
+      await waitFor(() => visitors.every((v) => v.messages.length === 3));
+
+      expect(createQueryRunner).not.toHaveBeenCalled();
     });
   });
 
@@ -781,10 +895,13 @@ describe('game server', () => {
       sendLive(MEMBER, 9);
       await waitFor(() => browser.messages.length === 2);
       await waitFor(() => saveSnapshot.mock.calls.length > 0);
-      await getJson(statsPath(MEMBER)).expect(404);
+      const live = await getJson(statsPath(MEMBER)).expect(200);
+      expect(live.body.summary.blocksMined).toBe(9);
+      expect(await isSaved(MEMBER)).toBe(false);
 
       saveSnapshot.mockRestore();
       await app.get(PlayerStatsRecorder).flush();
+      expect(await isSaved(MEMBER)).toBe(true);
       const { body } = await getJson(statsPath(MEMBER)).expect(200);
       expect(body.summary.blocksMined).toBe(9);
       expect(gameServer.requests).toHaveLength(1);

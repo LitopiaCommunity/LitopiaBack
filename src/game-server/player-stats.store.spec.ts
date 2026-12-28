@@ -146,5 +146,17 @@ describe('PlayerStatsStore', () => {
       expect(await store.findAccountRole(uuid)).toBe(UserRole.LITOPIEN);
       expect(await store.findAccountRole(stranger)).toBeNull();
     });
+
+    it('lists the accounts linked to a player, and only them', async () => {
+      await dataSource.getRepository(UserEntity).save({
+        discordID: '2',
+        discordNickname: 'without-minecraft',
+        role: UserRole.GHOST,
+      });
+
+      expect(await store.findAccounts()).toEqual([
+        { uuid, role: UserRole.LITOPIEN },
+      ]);
+    });
   });
 });

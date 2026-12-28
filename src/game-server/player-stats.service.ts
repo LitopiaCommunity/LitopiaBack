@@ -8,7 +8,7 @@ import {
 import { LivePlayerStatsDto } from './dto/live-player-stats.dto';
 import { PlayerStatsDto } from './dto/player-stats.dto';
 import { GameServerService, LivePlayer } from './game-server.service';
-import { HiddenPlayersService } from './hidden-players.service';
+import { PlayerAccountsService } from './player-accounts.service';
 import { findLiveChanges } from './player-stats-changes';
 import { computeSummary, MinecraftStats } from './player-stats-totals';
 import { PlayerStatsStore } from './player-stats.store';
@@ -20,7 +20,7 @@ export class PlayerStatsService {
   constructor(
     private readonly store: PlayerStatsStore,
     private readonly gameServer: GameServerService,
-    private readonly hiddenPlayers: HiddenPlayersService,
+    private readonly accounts: PlayerAccountsService,
   ) {}
 
   /** Statistics in `world`, by default the last one played. */
@@ -30,15 +30,18 @@ export class PlayerStatsService {
     viewer: Viewer,
   ): Promise<PlayerStatsDto> {
     await this.checkVisible(uuid, viewer);
-    const worlds = await this.store.findWorlds(uuid);
+    const player = this.gameServer.getLivePlayer(uuid);
+    const worlds = addWorldOf(player, await this.store.findWorlds(uuid));
     if (worlds.length === 0) {
       throw unknownPlayer();
     }
-    const saved = await this.store.findStats(uuid, world ?? worlds[0]);
-    if (!saved) {
+    const wanted = world ?? worlds[0];
+    const saved = await this.store.findStats(uuid, wanted);
+    const notSavedYet = player?.world === wanted ? toStatsRow(player) : null;
+    if (!saved && !notSavedYet) {
       throw unknownPlayer();
     }
-    return toPlayerStats(saved, worlds, this.gameServer.getLivePlayer(uuid));
+    return toPlayerStats(saved ?? notSavedYet, worlds, player);
   }
 
   /**
@@ -74,9 +77,9 @@ export class PlayerStatsService {
   }
 
   private watchHiding(uuid: string): Observable<void> {
-    return this.hiddenPlayers
+    return this.accounts
       .watchChanges()
-      .pipe(filter(() => this.hiddenPlayers.isHidden(uuid)));
+      .pipe(filter(() => this.accounts.isHidden(uuid)));
   }
 
   /** A hidden account answers like a player who never came. */
@@ -115,6 +118,25 @@ function toPlayerStats(
     updatedAt: live && live.at > saved.updatedAt ? live.at : saved.updatedAt,
     summary: computeSummary(stats, live?.totals ?? saved),
     stats,
+  };
+}
+
+/** A player who has just arrived in a new world may not be in the database yet. */
+function addWorldOf(player: LivePlayer | undefined, worlds: string[]) {
+  return player && !worlds.includes(player.world)
+    ? [player.world, ...worlds]
+    : worlds;
+}
+
+function toStatsRow(player: LivePlayer): PlayerWorldStatsEntity {
+  return {
+    minecraftUUID: player.uuid,
+    minecraftNickname: player.name,
+    world: player.world,
+    stats: player.stats,
+    ...player.totals,
+    lastSeenAt: player.at,
+    updatedAt: player.at,
   };
 }
 

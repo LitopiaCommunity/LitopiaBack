@@ -20,7 +20,7 @@ import {
   PlayerLiveEvent,
   PlayerStatsEvent,
 } from './game-server-events';
-import { HiddenPlayersService } from './hidden-players.service';
+import { PlayerAccountsService } from './player-accounts.service';
 import { findLiveChanges, mergeStats } from './player-stats-changes';
 import { computeLiveTotals, MinecraftStats } from './player-stats-totals';
 import { PlayerStatsRecorder } from './player-stats.recorder';
@@ -69,11 +69,9 @@ export class GameServerService
   constructor(
     private readonly configService: ConfigService,
     private readonly recorder: PlayerStatsRecorder,
-    private readonly hiddenPlayers: HiddenPlayersService,
+    private readonly accounts: PlayerAccountsService,
   ) {
-    this.hiddenPlayers
-      .watchChanges()
-      .subscribe(() => this.publishPublicPlayers());
+    this.accounts.watchChanges().subscribe(() => this.publishPlayers());
   }
 
   onApplicationBootstrap() {
@@ -260,22 +258,25 @@ export class GameServerService
       : this.publicPlayersChanges;
   }
 
+  /** The visitors receive nothing when only a hidden player came or left. */
   private publishPlayers() {
     const players = [...this.onlinePlayers.values()];
-    this.playersChanges.next(this.describePlayers(players));
-    this.publishPublicPlayers();
+    const publicPlayers = players.filter(
+      (player) => !this.accounts.isHidden(player.uuid),
+    );
+    this.publishIfChanged(this.playersChanges, players);
+    this.publishIfChanged(this.publicPlayersChanges, publicPlayers);
   }
 
-  /** Nothing is sent when only a hidden player came or left. */
-  private publishPublicPlayers() {
-    const players = [...this.onlinePlayers.values()].filter(
-      (player) => !this.hiddenPlayers.isHidden(player.uuid),
-    );
-    const previous = this.publicPlayersChanges.value;
+  private publishIfChanged(
+    changes: BehaviorSubject<OnlinePlayersDto>,
+    players: OnlinePlayer[],
+  ) {
+    const previous = changes.value;
     const current = this.describePlayers(players);
     const { updatedAt } = previous;
     if (!isDeepStrictEqual({ ...current, updatedAt }, previous)) {
-      this.publicPlayersChanges.next(current);
+      changes.next(current);
     }
   }
 
@@ -289,6 +290,7 @@ export class GameServerService
         minecraftUUID: player.uuid,
         minecraftNickname: player.name,
         joinedAt: player.joinedAt,
+        guest: this.accounts.isGuest(player.uuid),
       })),
     };
   }
