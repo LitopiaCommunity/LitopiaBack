@@ -19,6 +19,8 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { LitopiaSchedulerModule } from './scheduler/litopia-scheduler.module';
 import { SessionsService } from './models/sessions/sessions.service';
 import { createSessionMiddleware } from './auth/session/session.config';
+import { createTypeOrmOptions } from './database/typeorm-options';
+import { GameServerModule } from './game-server/game-server.module';
 
 @Module({
   imports: [
@@ -27,19 +29,7 @@ import { createSessionMiddleware } from './auth/session/session.config';
     PassportModule.register({ session: true }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
-      useFactory: (configService: ConfigService) => ({
-        name: 'nestTypeOrm',
-        type: 'postgres' as const,
-        host: configService.get<string>('DATABASE_HOST'),
-        port: parseInt(configService.get<string>('DATABASE_PORT')),
-        username: configService.get<string>('DATABASE_USER'),
-        password: configService.get<string>('DATABASE_PASS'),
-        database: configService.get<string>('DATABASE_NAME'),
-        entities: [__dirname + '/**/*.entity{.ts,.js}'],
-        // The schema only changes through migrations (src/database/migrations), never at startup
-        synchronize: false,
-        logging: [],
-      }),
+      useFactory: createTypeOrmOptions,
       inject: [ConfigService],
     }),
     DiscordModule.forRootAsync({
@@ -69,6 +59,7 @@ import { createSessionMiddleware } from './auth/session/session.config';
     AuthModule,
     SessionsModule,
     LitopiaSchedulerModule,
+    GameServerModule,
   ],
   controllers: [AppController],
   providers: [AppService],

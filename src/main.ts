@@ -10,6 +10,8 @@ async function bootstrap() {
   // Behind Traefik (one hop), which ends TLS: req.secure comes from X-Forwarded-Proto.
   // Without this the `secure` session cookie is never set in production.
   app.set('trust proxy', 1);
+  // On SIGTERM (a deployment): ends the open streams and saves the last statistics
+  app.enableShutdownHooks();
 
   const config = new DocumentBuilder()
     .setTitle('Litopia API')
