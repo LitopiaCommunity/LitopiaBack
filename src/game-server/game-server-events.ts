@@ -1,4 +1,5 @@
 import { SseMessage } from './client/sse-parser';
+import { PlayerVitalsDto } from './dto/player-vitals.dto';
 import { LiveTotals, MinecraftStats } from './player-stats-totals';
 
 /** Version of the exchanges with the Minecraft mod (LitopiaFabricPlugin). */
@@ -9,6 +10,10 @@ export const MAX_NICKNAME_LENGTH = 32;
 
 /** Minecraft keeps each statistic in a 32-bit integer. */
 const MAX_STAT_VALUE = 2 ** 31 - 1;
+
+/** The highest values Minecraft accepts for these two attributes. */
+const MAX_HEALTH = 1024;
+const MAX_ARMOR = 30;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const UTC_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?Z$/;
@@ -50,6 +55,8 @@ export interface PlayerStatsEvent {
   online: boolean;
   at: Date;
   world: string;
+  /** Null for a player who left, and before version 2.2 of the mod. */
+  vitals: PlayerVitalsDto | null;
   stats: MinecraftStats;
   /** Entries left out because they are not Minecraft statistics. */
   ignoredEntries: number;
@@ -60,6 +67,8 @@ export interface PlayerLiveEvent {
   uuid: string;
   at: Date;
   totals: LiveTotals;
+  /** Null before version 2.2 of the mod. */
+  vitals: PlayerVitalsDto | null;
   /** Only the entries that changed, with their new totals. Empty before version 2.1 of the mod. */
   changes: MinecraftStats;
   ignoredEntries: number;
@@ -144,6 +153,7 @@ function readStatsEvent(data: any): PlayerStatsEvent {
     online: data.online,
     at: readDate(data.at, 'at'),
     world: readWorld(data.world),
+    vitals: data.online ? readVitals(data) : null,
     stats,
     ignoredEntries,
   };
@@ -161,9 +171,22 @@ function readLive(data: any): PlayerLiveEvent {
       blocksMined: readCount(data.blocksMined, 'blocksMined'),
       playTimeTicks: readCount(data.playTimeTicks, 'playTimeTicks'),
     },
+    vitals: readVitals(data),
     changes: stats,
     ignoredEntries,
   };
+}
+
+/** Odd values are left out: refusing the event would also lose the statistics that come with it. */
+function readVitals(data: any): PlayerVitalsDto | null {
+  const { health, maxHealth, armor } = data;
+  const valid =
+    isBetween(health, 0, MAX_HEALTH) &&
+    isBetween(maxHealth, 0, MAX_HEALTH) &&
+    maxHealth > 0 &&
+    isBetween(armor, 0, MAX_ARMOR) &&
+    Number.isInteger(armor);
+  return valid ? { health, maxHealth, armor } : null;
 }
 
 /** One odd entry (from a mod, say) must not cost the player all the others: it is left out. */
@@ -239,6 +262,10 @@ function isStatValue(value: unknown): value is number {
     (value as number) >= 0 &&
     (value as number) <= MAX_STAT_VALUE
   );
+}
+
+function isBetween(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && value >= min && value <= max;
 }
 
 function isShortText(value: unknown, maxLength: number): value is string {

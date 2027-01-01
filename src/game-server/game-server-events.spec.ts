@@ -34,10 +34,59 @@ describe('parseGameServerEvent', () => {
         blocksMined: 2,
         playTimeTicks: 3,
       },
+      vitals: null,
       changes: {},
       ignoredEntries: 0,
     });
     expect(parse('player-stats', stats).stats).toEqual(stats.stats);
+  });
+
+  describe('health and armor', () => {
+    const vitals = { health: 13.5, maxHealth: 24, armor: 7 };
+
+    it('reads them for a connected player', () => {
+      expect(parse('player-live', { ...live, ...vitals }).vitals).toEqual(
+        vitals,
+      );
+      expect(parse('player-stats', { ...stats, ...vitals }).vitals).toEqual(
+        vitals,
+      );
+    });
+
+    it('accepts a dead player', () => {
+      const dead = { ...vitals, health: 0 };
+
+      expect(parse('player-live', { ...live, ...dead }).vitals).toEqual(dead);
+    });
+
+    it('gives none to a player who left', () => {
+      const left = { ...stats, ...vitals, reason: 'leave', online: false };
+
+      expect(parse('player-stats', left).vitals).toBeNull();
+    });
+
+    it.each([
+      ['health', undefined],
+      ['health', '20'],
+      ['health', -1],
+      ['health', 1e300],
+      ['maxHealth', 0],
+      ['maxHealth', null],
+      ['armor', 1.5],
+      ['armor', 31],
+    ])('leaves them out with %s = %p, and keeps the rest', (field, value) => {
+      const event = parse('player-live', {
+        ...live,
+        ...vitals,
+        [field]: value,
+        stats: { 'minecraft:custom': { 'minecraft:jump': 42 } },
+      });
+
+      expect(event.vitals).toBeNull();
+      expect(event.changes).toEqual({
+        'minecraft:custom': { 'minecraft:jump': 42 },
+      });
+    });
   });
 
   it('ignores an unknown event', () => {

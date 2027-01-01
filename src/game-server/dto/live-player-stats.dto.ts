@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { MinecraftStats, StatsSummaryDto } from '../player-stats-totals';
+import { PlayerVitalsDto } from './player-vitals.dto';
 
 export class LivePlayerStatsDto extends StatsSummaryDto {
   @ApiProperty({ type: 'string', format: 'uuid' })
@@ -13,6 +14,14 @@ export class LivePlayerStatsDto extends StatsSummaryDto {
 
   @ApiProperty({ description: 'Date of these values' })
   at: Date;
+
+  @ApiProperty({
+    type: PlayerVitalsDto,
+    nullable: true,
+    description:
+      'Health and armor right now, null when the player is not connected',
+  })
+  vitals: PlayerVitalsDto | null;
 
   @ApiProperty({
     type: 'object',

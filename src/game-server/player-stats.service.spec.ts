@@ -13,6 +13,7 @@ describe('PlayerStatsService, before the arrival is saved', () => {
     name: 'Alix',
     world: 'LitopiaS10',
     online: true,
+    vitals: { health: 20, maxHealth: 20, armor: 0 },
     at: new Date('2027-01-01T10:00:00Z'),
     stats: { 'minecraft:custom': { 'minecraft:jump': 3 } },
     totals: { distanceCm: 5, blocksMined: 0, playTimeTicks: 40 },

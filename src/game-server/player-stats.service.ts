@@ -114,6 +114,7 @@ function toPlayerStats(
     world: saved.world,
     worlds,
     online: player?.online ?? false,
+    vitals: player?.vitals ?? null,
     lastSeenAt: live?.at ?? saved.lastSeenAt,
     updatedAt: live && live.at > saved.updatedAt ? live.at : saved.updatedAt,
     summary: computeSummary(stats, live?.totals ?? saved),
@@ -146,6 +147,7 @@ function toLivePlayer(saved: PlayerWorldStatsEntity): LivePlayer {
     name: saved.minecraftNickname,
     world: saved.world,
     online: false,
+    vitals: null,
     at: saved.lastSeenAt,
     stats: saved.stats,
     totals: {
@@ -165,6 +167,7 @@ function toLiveStats(
     world: player.world,
     online: player.online,
     at: player.at,
+    vitals: player.vitals,
     ...computeSummary(player.stats, player.totals),
     stats: changes,
   };

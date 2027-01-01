@@ -99,6 +99,10 @@ Le premier évènement `stats` contient toutes les entrées de `minecraft:custom
 les suivants seulement celles qui ont changé (toujours des totaux). Le navigateur les fusionne avec ce
 qu'il a déjà ; si `world` change, il repart de zéro : l'évènement contient alors de nouveau tout.
 
+Les deux routes de statistiques donnent aussi `vitals` : la vie et l'armure du joueur à l'instant
+(`health`, `maxHealth`, `armor`, en points du jeu). Elles ne sont jamais enregistrées : `vitals` vaut
+`null` dès que le joueur n'est plus connecté, et toujours avec un mod antérieur à la 2.2.
+
 Les comptes masqués (`HIDDEN_ROLES`) ne sont visibles que de l'équipe. Pour les autres visiteurs,
 leurs statistiques répondent 404 et ils ne sont ni listés ni comptés parmi les joueurs connectés. Un
 changement de rôle est pris en compte dans la minute, y compris sur les flux déjà ouverts.

@@ -340,6 +340,7 @@ describe('game server', () => {
         world: WORLD,
         worlds: [WORLD],
         online: true,
+        vitals: null,
         lastSeenAt: expect.any(String),
         updatedAt: expect.any(String),
         summary: {
@@ -429,6 +430,7 @@ describe('game server', () => {
         world: WORLD,
         online: true,
         at: expect.any(String),
+        vitals: null,
         ...summary,
         stats: {
           'minecraft:mined': { 'minecraft:sand': 1 },
@@ -466,6 +468,45 @@ describe('game server', () => {
       expect(saved.blocksMined).toBe(15);
       expect(saved.stats).toEqual(stats);
       expect(await lastActivity('1')).toBe(activity);
+    });
+
+    it('shows health and armor while the player is connected, never after', async () => {
+      await startConnected();
+      sendJoin(MEMBER);
+      sendStats(MEMBER, 12, { health: 20, maxHealth: 20, armor: 0 });
+      const browser = await openStream(`${statsPath(MEMBER)}/stream`);
+      await waitFor(() => browser.messages.length === 1);
+
+      const hurt = { health: 7.5, maxHealth: 20, armor: 8 };
+      sendLive(MEMBER, 13, hurt);
+      await waitFor(() => browser.messages.length === 2);
+      const playing = await getJson(statsPath(MEMBER)).expect(200);
+
+      sendStats(MEMBER, 12, { ...hurt, reason: 'leave', online: false });
+      sendLeave(MEMBER);
+      await waitFor(() => browser.messages.length === 3);
+      const gone = await getJson(statsPath(MEMBER)).expect(200);
+
+      expect(browser.values.map((value) => value.vitals)).toEqual([
+        { health: 20, maxHealth: 20, armor: 0 },
+        hurt,
+        null,
+      ]);
+      expect(playing.body.vitals).toEqual(hurt);
+      expect(gone.body.vitals).toBeNull();
+    });
+
+    it('forgets health and armor when the game server is cut', async () => {
+      await startConnected();
+      sendJoin(MEMBER);
+      sendStats(MEMBER, 12, { health: 20, maxHealth: 20, armor: 0 });
+      const browser = await openStream(`${statsPath(MEMBER)}/stream`);
+      await waitFor(() => browser.messages.length === 1);
+
+      gameServer.dropSubscribers();
+
+      await waitFor(() => browser.messages.length === 2);
+      expect(browser.values[1]).toMatchObject({ online: false, vitals: null });
     });
 
     it('still works with a mod that only sends the totals live', async () => {
@@ -581,6 +622,7 @@ describe('game server', () => {
         world: 'LitopiaS8',
         online: false,
         at: '2025-05-05T05:05:05.000Z',
+        vitals: null,
         distanceCm: 5_000_000_000,
         blocksMined: 2,
         playTimeTicks: 3,

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { MinecraftStats, StatsSummaryDto } from '../player-stats-totals';
+import { PlayerVitalsDto } from './player-vitals.dto';
 
 export class PlayerStatsDto {
   @ApiProperty({ type: 'string', format: 'uuid' })
@@ -20,6 +21,14 @@ export class PlayerStatsDto {
 
   @ApiProperty({ description: 'Is the player connected right now?' })
   online: boolean;
+
+  @ApiProperty({
+    type: PlayerVitalsDto,
+    nullable: true,
+    description:
+      'Health and armor right now, null when the player is not connected',
+  })
+  vitals: PlayerVitalsDto | null;
 
   @ApiProperty({ description: 'Last time the player was seen in this world' })
   lastSeenAt: Date;

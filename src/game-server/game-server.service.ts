@@ -11,6 +11,7 @@ import { canSeeHiddenAccounts, Viewer } from '../models/users/user-visibility';
 import { GameServerClient } from './client/game-server-client';
 import { SseMessage } from './client/sse-parser';
 import { OnlinePlayersDto } from './dto/online-players.dto';
+import { PlayerVitalsDto } from './dto/player-vitals.dto';
 import {
   HelloEvent,
   OnlinePlayer,
@@ -29,6 +30,8 @@ import { PlayerSnapshot } from './player-stats.store';
 /** The last values received for a player. Shared with the recorder and the streams: never modified. */
 export interface LivePlayer extends PlayerSnapshot {
   online: boolean;
+  /** Health and armor, never saved: null for a player who is not connected. */
+  vitals: PlayerVitalsDto | null;
 }
 
 export interface LivePlayerUpdate {
@@ -205,6 +208,7 @@ export class GameServerService
       world: event.world,
       online: event.online,
       at: latest(event.at, previous?.at),
+      vitals: event.vitals,
       stats: event.stats,
       totals: computeLiveTotals(event.stats),
     };
@@ -226,6 +230,7 @@ export class GameServerService
       ...previous,
       online: true,
       at: latest(event.at, previous.at),
+      vitals: event.vitals,
       stats: mergeStats(previous.stats, event.changes),
       totals: event.totals,
     };
@@ -241,6 +246,7 @@ export class GameServerService
       ...player,
       online: false,
       at: latest(at, player.at),
+      vitals: null,
     });
   }
 
